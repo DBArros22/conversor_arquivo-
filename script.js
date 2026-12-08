@@ -475,4 +475,4 @@ function parsePageRange(input, maxPages) {
         }
     });
     return indices.size > 0 ? Array.from(indices) : [0];
-} add
+} add add
