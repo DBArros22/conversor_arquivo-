@@ -167,31 +167,3 @@
     <script src="app.js"></script>
 </body>
 </html>
-2. Ligando todos os eventos no app.js
-Use <script src="app.js"></script> (script normal, sem type="module") e adicione estes ouvintes no app.js para que nenhum clique dependa de escopo global via onclick:
-
-JavaScript
-document.addEventListener("DOMContentLoaded", () => {
-    document.querySelectorAll("[data-route]").forEach((el) => {
-        el.addEventListener("click", (e) => {
-            if (el.tagName === "A") e.preventDefault();
-            navigate(el.dataset.route);
-        });
-    });
-
-    document.getElementById("theme-toggle")?.addEventListener("click", toggleTheme);
-    document.getElementById("btn-select-files")?.addEventListener("click", () => fileInput.click());
-    document.getElementById("btn-add-more")?.addEventListener("click", () => fileInput.click());
-    document.getElementById("btn-process")?.addEventListener("click", processFiles);
-    document.getElementById("btn-reset")?.addEventListener("click", resetWorkspace);
-
-    document.getElementById("link-privacy")?.addEventListener("click", (e) => {
-        e.preventDefault();
-        alert("Processamento 100% local no navegador. Nenhum arquivo exige conta ou login.");
-    });
-
-    document.getElementById("link-terms")?.addEventListener("click", (e) => {
-        e.preventDefault();
-        alert("Ferramenta gratuita disponibilizada por Tiny Desk Solutions.");
-    });
-});
