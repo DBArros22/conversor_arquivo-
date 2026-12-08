@@ -5,9 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>DocFlow | by Tiny Desk Solutions</title>
     <link rel="stylesheet" href="style.css">
-    <!-- FontAwesome para ícones -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <!-- Bibliotecas Client-Side para manipulação real de PDF e Imagens -->
     <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -15,7 +13,6 @@
 </head>
 <body>
 
-    <!-- Barra de Navegação -->
     <header class="navbar">
         <div class="logo" onclick="navigate('home')">
             <i class="fa-solid fa-leaf"></i>
@@ -28,81 +25,81 @@
         <nav class="nav-links">
             <button onclick="navigate('merge')">Juntar PDF</button>
             <button onclick="navigate('split')">Dividir PDF</button>
-            <button onclick="navigate('img-to-pdf')">JPG para PDF</button>
-            <button onclick="navigate('pdf-to-img')">PDF para JPG</button>
-            <button onclick="navigate('history')" id="nav-history" class="hidden">Meus Arquivos</button>
+            <button onclick="navigate('img-to-pdf')">Imagem → PDF</button>
+            <button onclick="navigate('pdf-to-img')">PDF → JPG</button>
+            <button onclick="navigate('img-convert')">Converter Imagem</button>
+            <button onclick="navigate('text-convert')">Texto / Dados</button>
         </nav>
 
         <div class="nav-actions">
-            <!-- Botão Tema Claro/Escuro -->
             <button id="theme-toggle" class="btn-icon" onclick="toggleTheme()" title="Alternar Tema">
                 <i class="fa-solid fa-moon"></i>
             </button>
-
-            <div class="auth-area">
-                <button id="btn-login" class="btn-outline" onclick="loginWithGoogle()">
-                    <i class="fa-brands fa-google"></i> Entrar
-                </button>
-                <div id="user-profile" class="user-profile hidden">
-                    <img id="user-avatar" src="" alt="Avatar">
-                    <span id="user-name"></span>
-                    <button onclick="logout()" title="Sair"><i class="fa-solid fa-right-from-bracket"></i></button>
-                </div>
-            </div>
         </div>
     </header>
 
-    <!-- Conteúdo Principal (SPA Views) -->
     <main id="app-container">
-        
-        <!-- VIEW: HOME (Grade de Ferramentas) -->
+
+        <!-- VIEW: HOME -->
         <section id="view-home" class="view active">
             <div class="hero">
-                <span class="badge">Tiny Desk Solutions • Suite de Produtividade</span>
-                <h1>Todas as ferramentas que você precisa para trabalhar com PDFs</h1>
-                <p>100% gratuito, seguro e acessível de qualquer PC ou celular. Processe seus arquivos diretamente no navegador.</p>
+                <span class="badge">Tiny Desk Solutions • Sem Login • Processamento Local</span>
+                <h1>Converta e gerencie arquivos direto no navegador</h1>
+                <p>Acesso livre em qualquer PC ou celular. Seus arquivos são processados localmente sem necessidade de conta ou envio obrigatório para nuvem.</p>
             </div>
 
             <div class="tools-grid">
                 <div class="tool-card" onclick="navigate('merge')">
                     <div class="icon emerald"><i class="fa-solid fa-object-group"></i></div>
                     <h3>Juntar PDF</h3>
-                    <p>Mescle e una vários arquivos PDF em um único documento na ordem que desejar.</p>
+                    <p>Una vários arquivos PDF em um único documento na ordem selecionada.</p>
                 </div>
 
                 <div class="tool-card" onclick="navigate('split')">
                     <div class="icon teal"><i class="fa-solid fa-scissors"></i></div>
                     <h3>Dividir PDF</h3>
-                    <p>Extraia páginas específicas ou separe cada página de um PDF em arquivos individuais.</p>
+                    <p>Extraia intervalos ou páginas específicas de um arquivo PDF.</p>
                 </div>
 
                 <div class="tool-card" onclick="navigate('img-to-pdf')">
                     <div class="icon lime"><i class="fa-solid fa-images"></i></div>
-                    <h3>JPG / PNG para PDF</h3>
-                    <p>Converta suas imagens para documentos PDF ajustando orientação e margens.</p>
+                    <h3>Imagem para PDF</h3>
+                    <p>Converta arquivos JPG, PNG ou WEBP em um documento PDF.</p>
                 </div>
 
                 <div class="tool-card" onclick="navigate('pdf-to-img')">
                     <div class="icon cyan"><i class="fa-solid fa-file-image"></i></div>
                     <h3>PDF para JPG</h3>
-                    <p>Extraia todas as páginas de um arquivo PDF em imagens JPG de alta qualidade (ZIP).</p>
+                    <p>Renderize as páginas de um PDF em imagens JPG compactadas em ZIP.</p>
                 </div>
 
-                <div class="tool-card" onclick="navigate('compress')">
-                    <div class="icon forest"><i class="fa-solid fa-compress"></i></div>
-                    <h3>Comprimir PDF</h3>
-                    <p>Otimize o tamanho do seu documento PDF removendo metadados e estruturando objetos.</p>
+                <div class="tool-card" onclick="navigate('img-convert')">
+                    <div class="icon forest"><i class="fa-solid fa-repeat"></i></div>
+                    <h3>Converter Imagem</h3>
+                    <p>Converta entre JPG, PNG e WEBP ajustando a qualidade de saída.</p>
                 </div>
 
                 <div class="tool-card" onclick="navigate('rotate')">
                     <div class="icon mint"><i class="fa-solid fa-rotate-right"></i></div>
                     <h3>Rodar PDF</h3>
-                    <p>Gire todas as páginas do seu PDF em 90° ou 180° e salve o novo arquivo.</p>
+                    <p>Gire as páginas de um PDF em 90°, 180° ou 270°.</p>
+                </div>
+
+                <div class="tool-card" onclick="navigate('compress')">
+                    <div class="icon emerald"><i class="fa-solid fa-compress"></i></div>
+                    <h3>Otimizar PDF</h3>
+                    <p>Reescreva a estrutura interna do PDF e limpe metadados básicos.</p>
+                </div>
+
+                <div class="tool-card" onclick="navigate('text-convert')">
+                    <div class="icon teal"><i class="fa-solid fa-file-code"></i></div>
+                    <h3>Texto / TXT / MD / PDF</h3>
+                    <p>Converta arquivos de texto (.txt, .md, .csv, .json) para PDF ou TXT.</p>
                 </div>
             </div>
         </section>
 
-        <!-- VIEW: WORKSPACE (Área de Upload e Processamento) -->
+        <!-- VIEW: WORKSPACE -->
         <section id="view-workspace" class="view hidden">
             <div class="workspace-header">
                 <button class="btn-back" onclick="navigate('home')"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
@@ -110,7 +107,6 @@
                 <p id="tool-desc">Descrição da ferramenta</p>
             </div>
 
-            <!-- Área de Drag and Drop -->
             <div id="drop-zone" class="drop-zone">
                 <input type="file" id="file-input" hidden>
                 <button class="btn-select-files" onclick="document.getElementById('file-input').click()">
@@ -119,11 +115,8 @@
                 <p>ou arraste e solte os arquivos aqui</p>
             </div>
 
-            <!-- Lista de Arquivos Selecionados e Opções -->
             <div id="file-stage" class="file-stage hidden">
                 <div id="file-list" class="file-list"></div>
-                
-                <!-- Opções Específicas da Ferramenta -->
                 <div id="tool-options" class="tool-options"></div>
 
                 <div class="stage-actions">
@@ -136,7 +129,6 @@
                 </div>
             </div>
 
-            <!-- Área de Download / Resultado -->
             <div id="result-stage" class="result-stage hidden">
                 <div class="success-icon"><i class="fa-solid fa-circle-check"></i></div>
                 <h3>Arquivo processado com sucesso!</h3>
@@ -147,20 +139,8 @@
             </div>
         </section>
 
-        <!-- VIEW: HISTÓRICO FIREBASE -->
-        <section id="view-history" class="view hidden">
-            <div class="workspace-header">
-                <h2>Meus Arquivos na Nuvem</h2>
-                <p>Histórico de conversões sincronizado com sua conta</p>
-            </div>
-            <div id="history-list" class="history-list">
-                <p>Carregando histórico...</p>
-            </div>
-        </section>
-
     </main>
 
-    <!-- Rodapé Institucional -->
     <footer class="footer">
         <div class="footer-content">
             <div class="footer-brand">
@@ -169,9 +149,9 @@
             <div class="footer-links">
                 <a href="#" onclick="navigate('home')">Ferramentas</a>
                 <span>•</span>
-                <a href="#privacidade" onclick="alert('Seus arquivos são processados localmente no seu navegador com total segurança.')">Privacidade</a>
+                <a href="#privacidade" onclick="alert('Processamento 100% local no navegador. Nenhum arquivo exige conta ou login.')">Privacidade</a>
                 <span>•</span>
-                <a href="#termos" onclick="alert('Uso gratuito oferecido por Tiny Desk Solutions.')">Termos de Uso</a>
+                <a href="#termos" onclick="alert('Ferramenta gratuita disponibilizada por Tiny Desk Solutions.')">Termos de Uso</a>
             </div>
             <div class="footer-copy">
                 &copy; 2026 <strong>Tiny Desk Solutions</strong>. Todos os direitos reservados.
@@ -179,13 +159,11 @@
         </div>
     </footer>
 
-    <!-- Loader Overlay -->
     <div id="loader" class="loader-overlay hidden">
         <div class="spinner"></div>
         <p id="loader-text">Processando documentos...</p>
     </div>
 
-    <!-- Script Principal -->
     <script type="module" src="app.js"></script>
 </body>
 </html>
