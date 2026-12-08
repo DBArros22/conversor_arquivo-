@@ -1,8 +1,3 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-import { getAuth, signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-import { getFirestore, collection, addDoc, query, where, getDocs, orderBy } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-storage.js";
-
 // ==========================================
 // 0. GERENCIADOR DE TEMA (CLARO / ESCURO)
 // ==========================================
@@ -12,54 +7,33 @@ function initTheme() {
     updateThemeIcon(savedTheme);
 }
 
-window.toggleTheme = function() {
+function toggleTheme() {
     const current = document.documentElement.getAttribute('data-theme');
     const next = current === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
     localStorage.setItem('tinydesk_theme', next);
     updateThemeIcon(next);
-};
+}
 
 function updateThemeIcon(theme) {
     const btn = document.getElementById('theme-toggle');
     if (!btn) return;
-    btn.innerHTML = theme === 'dark' 
-        ? '<i class="fa-solid fa-sun"></i>' 
+    btn.innerHTML = theme === 'dark'
+        ? '<i class="fa-solid fa-sun"></i>'
         : '<i class="fa-solid fa-moon"></i>';
 }
 
 initTheme();
 
-// ==========================================
-// 1. CONFIGURAÇÃO DO FIREBASE
-// ==========================================
-const firebaseConfig = {
-    apiKey: "SUA_API_KEY",
-    authDomain: "SEU_PROJETO.firebaseapp.com",
-    projectId: "SEU_PROJETO",
-    storageBucket: "SEU_PROJETO.appspot.com",
-    messagingSenderId: "SEU_SENDER_ID",
-    appId: "SEU_APP_ID"
-};
-
-let auth, db, storage;
-try {
-    const app = initializeApp(firebaseConfig);
-    auth = getAuth(app);
-    db = getFirestore(app);
-    storage = getStorage(app);
-} catch (e) {
-    console.warn("Firebase aguardando credenciais reais no app.js");
+if (window.pdfjsLib) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 }
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-
 // ==========================================
-// 2. ESTADO GLOBAL DA SPA
+// 1. ESTADO GLOBAL DA SPA
 // ==========================================
 let currentTool = 'home';
 let selectedFiles = [];
-let currentUser = null;
 let generatedBlob = null;
 let generatedFileName = '';
 
@@ -67,58 +41,67 @@ const toolsConfig = {
     'merge': {
         title: 'Juntar arquivos PDF',
         desc: 'Selecione vários arquivos PDF para unificá-los em um único documento.',
-        accept: '.pdf',
+        accept: '.pdf,application/pdf',
         multiple: true
     },
     'split': {
         title: 'Dividir arquivo PDF',
         desc: 'Extraia páginas específicas do seu documento PDF.',
-        accept: '.pdf',
+        accept: '.pdf,application/pdf',
         multiple: false
     },
     'img-to-pdf': {
-        title: 'Converter JPG/PNG para PDF',
-        desc: 'Transforme suas imagens em um arquivo PDF organizado.',
-        accept: 'image/jpeg, image/png',
+        title: 'Converter Imagem para PDF',
+        desc: 'Transforme imagens JPG, PNG ou WEBP em um arquivo PDF.',
+        accept: 'image/jpeg,image/png,image/webp',
         multiple: true
     },
     'pdf-to-img': {
         title: 'Converter PDF para JPG',
         desc: 'Converta cada página do seu PDF em imagens JPG compactadas em ZIP.',
-        accept: '.pdf',
+        accept: '.pdf,application/pdf',
+        multiple: false
+    },
+    'img-convert': {
+        title: 'Converter Formato de Imagem',
+        desc: 'Converta imagens entre JPG, PNG e WEBP direto no navegador.',
+        accept: 'image/jpeg,image/png,image/webp',
         multiple: false
     },
     'compress': {
-        title: 'Comprimir PDF',
-        desc: 'Reduza o tamanho do arquivo otimizando a estrutura interna do PDF.',
-        accept: '.pdf',
+        title: 'Otimizar PDF',
+        desc: 'Reescreva a estrutura interna e limpe metadados básicos do PDF.',
+        accept: '.pdf,application/pdf',
         multiple: false
     },
     'rotate': {
         title: 'Rodar PDF',
         desc: 'Gire todas as páginas do documento PDF.',
-        accept: '.pdf',
+        accept: '.pdf,application/pdf',
+        multiple: false
+    },
+    'text-convert': {
+        title: 'Converter Texto / Dados',
+        desc: 'Converta arquivos .txt, .md, .csv ou .json para PDF ou TXT.',
+        accept: '.txt,.md,.csv,.json,text/plain,text/csv,application/json',
         multiple: false
     }
 };
 
 // ==========================================
-// 3. NAVEGAÇÃO SPA
+// 2. NAVEGAÇÃO SPA
 // ==========================================
-window.navigate = function(route) {
+function navigate(route) {
     currentTool = route;
     document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
 
     if (route === 'home') {
         document.getElementById('view-home').classList.remove('hidden');
-    } else if (route === 'history') {
-        document.getElementById('view-history').classList.remove('hidden');
-        loadUserHistory();
-    } else {
+    } else if (toolsConfig[route]) {
         setupWorkspace(route);
         document.getElementById('view-workspace').classList.remove('hidden');
     }
-};
+}
 
 function setupWorkspace(toolKey) {
     const config = toolsConfig[toolKey];
@@ -132,7 +115,7 @@ function setupWorkspace(toolKey) {
     resetWorkspace();
 }
 
-window.resetWorkspace = function() {
+function resetWorkspace() {
     selectedFiles = [];
     generatedBlob = null;
     document.getElementById('file-input').value = '';
@@ -140,10 +123,10 @@ window.resetWorkspace = function() {
     document.getElementById('file-stage').classList.add('hidden');
     document.getElementById('result-stage').classList.add('hidden');
     renderToolOptions();
-};
+}
 
 // ==========================================
-// 4. UPLOAD E DRAG & DROP
+// 3. UPLOAD E DRAG & DROP
 // ==========================================
 const dropZone = document.getElementById('drop-zone');
 const fileInput = document.getElementById('file-input');
@@ -184,27 +167,34 @@ function renderFileList() {
 
     selectedFiles.forEach((file, index) => {
         const isImage = file.type.startsWith('image/');
-        const iconClass = isImage ? 'fa-file-image' : 'fa-file-pdf';
+        const iconClass = isImage ? 'fa-file-image' : 'fa-file-lines';
 
         const div = document.createElement('div');
         div.className = 'file-item';
+
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'remove-file';
+        removeBtn.innerHTML = '&times;';
+        removeBtn.addEventListener('click', () => removeFile(index));
+
         div.innerHTML = `
-            <button class="remove-file" onclick="removeFile(${index})">&times;</button>
             <i class="fa-solid ${iconClass}"></i>
             <div class="file-name">${file.name}</div>
         `;
+        div.prepend(removeBtn);
         list.appendChild(div);
     });
 }
 
-window.removeFile = function(index) {
+function removeFile(index) {
     selectedFiles.splice(index, 1);
     if (selectedFiles.length === 0) {
         resetWorkspace();
     } else {
         renderFileList();
     }
-};
+}
 
 function renderToolOptions() {
     const optionsDiv = document.getElementById('tool-options');
@@ -225,15 +215,34 @@ function renderToolOptions() {
                 <option value="270">90° Anti-horário</option>
             </select>
         `;
+    } else if (currentTool === 'img-convert') {
+        optionsDiv.innerHTML = `
+            <label>Formato de destino:</label>
+            <select id="img-target-format">
+                <option value="image/jpeg">JPG (.jpg)</option>
+                <option value="image/png">PNG (.png)</option>
+                <option value="image/webp">WEBP (.webp)</option>
+            </select>
+            <label>Qualidade (0.1 a 1.0 - para JPG e WEBP):</label>
+            <input type="number" id="img-quality" min="0.1" max="1.0" step="0.1" value="0.9">
+        `;
+    } else if (currentTool === 'text-convert') {
+        optionsDiv.innerHTML = `
+            <label>Formato de saída:</label>
+            <select id="text-target-format">
+                <option value="pdf">Documento PDF (.pdf)</option>
+                <option value="txt">Texto Puro (.txt)</option>
+            </select>
+        `;
     } else {
         optionsDiv.classList.add('hidden');
     }
 }
 
 // ==========================================
-// 5. MOTOR DE CONVERSÃO (CLIENT-SIDE)
+// 4. MOTOR DE CONVERSÃO (CLIENT-SIDE)
 // ==========================================
-window.processFiles = async function() {
+async function processFiles() {
     if (!selectedFiles.length) return;
     showLoader(true, 'Processando seus arquivos...');
 
@@ -250,14 +259,14 @@ window.processFiles = async function() {
             }
             const pdfBytes = await mergedPdf.save();
             generatedBlob = new Blob([pdfBytes], { type: 'application/pdf' });
-            generatedFileName = 'tinydesk_docflow_unido.pdf';
+            generatedFileName = 'tinydesk_unido.pdf';
 
         } else if (currentTool === 'split') {
             const bytes = await selectedFiles[0].arrayBuffer();
             const srcPdf = await PDFDocument.load(bytes);
             const newPdf = await PDFDocument.create();
             const totalPages = srcPdf.getPageCount();
-            
+
             const rangeInput = document.getElementById('split-pages').value;
             const pageIndices = parsePageRange(rangeInput, totalPages);
 
@@ -266,7 +275,7 @@ window.processFiles = async function() {
 
             const pdfBytes = await newPdf.save();
             generatedBlob = new Blob([pdfBytes], { type: 'application/pdf' });
-            generatedFileName = 'tinydesk_docflow_dividido.pdf';
+            generatedFileName = 'tinydesk_dividido.pdf';
 
         } else if (currentTool === 'img-to-pdf') {
             const { jsPDF } = window.jspdf;
@@ -278,10 +287,11 @@ window.processFiles = async function() {
                 const imgProps = doc.getImageProperties(imgData);
                 const pdfWidth = doc.internal.pageSize.getWidth();
                 const pdfHeight = (imgProps.height * pdfWidth) / imgProps.width;
-                doc.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
+                const format = selectedFiles[i].type.includes('png') ? 'PNG' : 'JPEG';
+                doc.addImage(imgData, format, 0, 0, pdfWidth, pdfHeight);
             }
             generatedBlob = doc.output('blob');
-            generatedFileName = 'tinydesk_docflow_imagens.pdf';
+            generatedFileName = 'tinydesk_imagens.pdf';
 
         } else if (currentTool === 'pdf-to-img') {
             const bytes = await selectedFiles[0].arrayBuffer();
@@ -303,7 +313,29 @@ window.processFiles = async function() {
             }
 
             generatedBlob = await zip.generateAsync({ type: 'blob' });
-            generatedFileName = 'tinydesk_docflow_paginas.zip';
+            generatedFileName = 'tinydesk_paginas.zip';
+
+        } else if (currentTool === 'img-convert') {
+            const mimeType = document.getElementById('img-target-format').value;
+            const quality = Math.min(1, Math.max(0.1, parseFloat(document.getElementById('img-quality').value) || 0.9));
+            const ext = mimeType.split('/')[1].replace('jpeg', 'jpg');
+
+            const dataUrl = await readFileAsDataURL(selectedFiles[0]);
+            const img = await loadImage(dataUrl);
+
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            const ctx = canvas.getContext('2d');
+            if (mimeType === 'image/jpeg') {
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+            ctx.drawImage(img, 0, 0);
+
+            generatedBlob = await new Promise((resolve) => canvas.toBlob(resolve, mimeType, quality));
+            const baseName = selectedFiles[0].name.replace(/\.[^.]+$/, '');
+            generatedFileName = `${baseName}_tinydesk.${ext}`;
 
         } else if (currentTool === 'compress') {
             const bytes = await selectedFiles[0].arrayBuffer();
@@ -312,7 +344,7 @@ window.processFiles = async function() {
             pdfDoc.setAuthor('Tiny Desk Solutions');
             const pdfBytes = await pdfDoc.save({ useObjectStreams: true });
             generatedBlob = new Blob([pdfBytes], { type: 'application/pdf' });
-            generatedFileName = 'tinydesk_docflow_comprimido.pdf';
+            generatedFileName = 'tinydesk_otimizado.pdf';
 
         } else if (currentTool === 'rotate') {
             const angle = parseInt(document.getElementById('rotate-angle').value);
@@ -325,12 +357,32 @@ window.processFiles = async function() {
             });
             const pdfBytes = await pdfDoc.save();
             generatedBlob = new Blob([pdfBytes], { type: 'application/pdf' });
-            generatedFileName = 'tinydesk_docflow_rotacionado.pdf';
-        }
+            generatedFileName = 'tinydesk_rotacionado.pdf';
 
-        if (currentUser && storage && db) {
-            showLoader(true, 'Sincronizando com sua conta na nuvem...');
-            await saveToCloud(generatedBlob, generatedFileName);
+        } else if (currentTool === 'text-convert') {
+            const targetFormat = document.getElementById('text-target-format').value;
+            const textContent = await selectedFiles[0].text();
+            const baseName = selectedFiles[0].name.replace(/\.[^.]+$/, '');
+
+            if (targetFormat === 'txt') {
+                generatedBlob = new Blob([textContent], { type: 'text/plain;charset=utf-8' });
+                generatedFileName = `${baseName}_tinydesk.txt`;
+            } else {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF();
+                const lines = doc.splitTextToSize(textContent, 180);
+                let y = 15;
+                lines.forEach((line) => {
+                    if (y > 280) {
+                        doc.addPage();
+                        y = 15;
+                    }
+                    doc.text(line, 15, y);
+                    y += 7;
+                });
+                generatedBlob = doc.output('blob');
+                generatedFileName = `${baseName}_tinydesk.pdf`;
+            }
         }
 
         document.getElementById('file-stage').classList.add('hidden');
@@ -342,9 +394,25 @@ window.processFiles = async function() {
     } finally {
         showLoader(false);
     }
-};
+}
 
-document.getElementById('btn-download').addEventListener('click', () => {
+// ==========================================
+// 5. EVENTOS DOS BOTÕES DA INTERFACE
+// ==========================================
+document.querySelectorAll('[data-route]').forEach((el) => {
+    el.addEventListener('click', (e) => {
+        if (el.tagName === 'A') e.preventDefault();
+        navigate(el.dataset.route);
+    });
+});
+
+document.getElementById('theme-toggle')?.addEventListener('click', toggleTheme);
+document.getElementById('btn-select-files')?.addEventListener('click', () => fileInput.click());
+document.getElementById('btn-add-more')?.addEventListener('click', () => fileInput.click());
+document.getElementById('btn-process')?.addEventListener('click', processFiles);
+document.getElementById('btn-reset')?.addEventListener('click', resetWorkspace);
+
+document.getElementById('btn-download')?.addEventListener('click', () => {
     if (!generatedBlob) return;
     const url = URL.createObjectURL(generatedBlob);
     const a = document.createElement('a');
@@ -354,107 +422,18 @@ document.getElementById('btn-download').addEventListener('click', () => {
     URL.revokeObjectURL(url);
 });
 
-// ==========================================
-// 6. INTEGRAÇÃO FIREBASE (AUTH & CLOUD)
-// ==========================================
-window.loginWithGoogle = async function() {
-    if (!auth) return alert('Configure as chaves do Firebase no arquivo app.js');
-    const provider = new GoogleAuthProvider();
-    try {
-        await signInWithPopup(auth, provider);
-    } catch (error) {
-        console.error('Erro no login:', error);
-    }
-};
+document.getElementById('link-privacy')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    alert('Processamento 100% local no navegador. Nenhum arquivo exige conta ou login.');
+});
 
-window.logout = async function() {
-    if (auth) await signOut(auth);
-};
-
-if (auth) {
-    onAuthStateChanged(auth, (user) => {
-        currentUser = user;
-        const btnLogin = document.getElementById('btn-login');
-        const profile = document.getElementById('user-profile');
-        const navHistory = document.getElementById('nav-history');
-
-        if (user) {
-            btnLogin.classList.add('hidden');
-            profile.classList.remove('hidden');
-            navHistory.classList.remove('hidden');
-            document.getElementById('user-avatar').src = user.photoURL;
-            document.getElementById('user-name').innerText = user.displayName.split(' ')[0];
-        } else {
-            btnLogin.classList.remove('hidden');
-            profile.classList.add('hidden');
-            navHistory.classList.add('hidden');
-        }
-    });
-}
-
-async function saveToCloud(blob, fileName) {
-    try {
-        const storageRef = ref(storage, `users/${currentUser.uid}/${Date.now()}_${fileName}`);
-        const snapshot = await uploadBytes(storageRef, blob);
-        const downloadURL = await getDownloadURL(snapshot.ref);
-
-        await addDoc(collection(db, 'conversions'), {
-            uid: currentUser.uid,
-            fileName: fileName,
-            tool: currentTool,
-            downloadURL: downloadURL,
-            createdAt: new Date().toISOString()
-        });
-    } catch (e) {
-        console.error("Erro ao salvar na nuvem:", e);
-    }
-}
-
-async function loadUserHistory() {
-    const list = document.getElementById('history-list');
-    if (!currentUser || !db) {
-        list.innerHTML = '<p>Faça login para visualizar seus arquivos salvos.</p>';
-        return;
-    }
-
-    list.innerHTML = '<p>Buscando arquivos na nuvem...</p>';
-    try {
-        const q = query(
-            collection(db, 'conversions'),
-            where('uid', '==', currentUser.uid),
-            orderBy('createdAt', 'desc')
-        );
-        const querySnapshot = await getDocs(q);
-        list.innerHTML = '';
-
-        if (querySnapshot.empty) {
-            list.innerHTML = '<p>Nenhum arquivo convertido encontrado na nuvem.</p>';
-            return;
-        }
-
-        querySnapshot.forEach((doc) => {
-            const data = doc.data();
-            const date = new Date(data.createdAt).toLocaleDateString('pt-BR');
-            const card = document.createElement('div');
-            card.className = 'history-card';
-            card.innerHTML = `
-                <div>
-                    <strong>${data.fileName}</strong>
-                    <div style="font-size: 0.85rem; color: var(--text-muted);">Ferramenta: ${data.tool} • ${date}</div>
-                </div>
-                <a href="${data.downloadURL}" target="_blank" class="btn-outline">
-                    <i class="fa-solid fa-download"></i> Baixar
-                </a>
-            `;
-            list.appendChild(card);
-        });
-    } catch (e) {
-        list.innerHTML = '<p>Erro ao carregar histórico. Verifique os índices do Firestore.</p>';
-    }
-}
+document.getElementById('link-terms')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    alert('Ferramenta gratuita disponibilizada por Tiny Desk Solutions.');
+});
 
 // ==========================================
-// 7. FUNÇÕES AUXILIARES
+// 6. FUNÇÕES AUXILIARES
 // ==========================================
 function showLoader(show, text = '') {
     const loader = document.getElementById('loader');
@@ -469,6 +448,15 @@ function readFileAsDataURL(file) {
         reader.onload = () => resolve(reader.result);
         reader.onerror = reject;
         reader.readAsDataURL(file);
+    });
+}
+
+function loadImage(src) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = src;
     });
 }
 
