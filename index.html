@@ -14,7 +14,7 @@
 <body>
 
     <header class="navbar">
-        <div class="logo" onclick="navigate('home')">
+        <div class="logo" data-route="home">
             <i class="fa-solid fa-leaf"></i>
             <div class="logo-text">
                 Doc<span>Flow</span>
@@ -23,16 +23,16 @@
         </div>
 
         <nav class="nav-links">
-            <button onclick="navigate('merge')">Juntar PDF</button>
-            <button onclick="navigate('split')">Dividir PDF</button>
-            <button onclick="navigate('img-to-pdf')">Imagem → PDF</button>
-            <button onclick="navigate('pdf-to-img')">PDF → JPG</button>
-            <button onclick="navigate('img-convert')">Converter Imagem</button>
-            <button onclick="navigate('text-convert')">Texto / Dados</button>
+            <button type="button" data-route="merge">Juntar PDF</button>
+            <button type="button" data-route="split">Dividir PDF</button>
+            <button type="button" data-route="img-to-pdf">Imagem → PDF</button>
+            <button type="button" data-route="pdf-to-img">PDF → JPG</button>
+            <button type="button" data-route="img-convert">Converter Imagem</button>
+            <button type="button" data-route="text-convert">Texto / Dados</button>
         </nav>
 
         <div class="nav-actions">
-            <button id="theme-toggle" class="btn-icon" onclick="toggleTheme()" title="Alternar Tema">
+            <button type="button" id="theme-toggle" class="btn-icon" title="Alternar Tema">
                 <i class="fa-solid fa-moon"></i>
             </button>
         </div>
@@ -48,49 +48,50 @@
                 <p>Acesso livre em qualquer PC ou celular. Seus arquivos são processados localmente sem necessidade de conta ou envio obrigatório para nuvem.</p>
             </div>
 
-            <div class="tool-card" data-route="merge">
-                 <div class="icon emerald"><i class="fa-solid fa-object-group"></i></div>
-                 <h3>Juntar PDF</h3>
-                <p>Una vários arquivos PDF em um único documento na ordem selecionada.</p>
-            </div>
+            <div class="tools-grid">
+                <div class="tool-card" data-route="merge">
+                    <div class="icon emerald"><i class="fa-solid fa-object-group"></i></div>
+                    <h3>Juntar PDF</h3>
+                    <p>Una vários arquivos PDF em um único documento na ordem selecionada.</p>
+                </div>
 
-                <div class="tool-card" onclick="navigate('split')">
+                <div class="tool-card" data-route="split">
                     <div class="icon teal"><i class="fa-solid fa-scissors"></i></div>
                     <h3>Dividir PDF</h3>
                     <p>Extraia intervalos ou páginas específicas de um arquivo PDF.</p>
                 </div>
 
-                <div class="tool-card" onclick="navigate('img-to-pdf')">
+                <div class="tool-card" data-route="img-to-pdf">
                     <div class="icon lime"><i class="fa-solid fa-images"></i></div>
                     <h3>Imagem para PDF</h3>
                     <p>Converta arquivos JPG, PNG ou WEBP em um documento PDF.</p>
                 </div>
 
-                <div class="tool-card" onclick="navigate('pdf-to-img')">
+                <div class="tool-card" data-route="pdf-to-img">
                     <div class="icon cyan"><i class="fa-solid fa-file-image"></i></div>
                     <h3>PDF para JPG</h3>
                     <p>Renderize as páginas de um PDF em imagens JPG compactadas em ZIP.</p>
                 </div>
 
-                <div class="tool-card" onclick="navigate('img-convert')">
+                <div class="tool-card" data-route="img-convert">
                     <div class="icon forest"><i class="fa-solid fa-repeat"></i></div>
                     <h3>Converter Imagem</h3>
                     <p>Converta entre JPG, PNG e WEBP ajustando a qualidade de saída.</p>
                 </div>
 
-                <div class="tool-card" onclick="navigate('rotate')">
+                <div class="tool-card" data-route="rotate">
                     <div class="icon mint"><i class="fa-solid fa-rotate-right"></i></div>
                     <h3>Rodar PDF</h3>
                     <p>Gire as páginas de um PDF em 90°, 180° ou 270°.</p>
                 </div>
 
-                <div class="tool-card" onclick="navigate('compress')">
+                <div class="tool-card" data-route="compress">
                     <div class="icon emerald"><i class="fa-solid fa-compress"></i></div>
                     <h3>Otimizar PDF</h3>
                     <p>Reescreva a estrutura interna do PDF e limpe metadados básicos.</p>
                 </div>
 
-                <div class="tool-card" onclick="navigate('text-convert')">
+                <div class="tool-card" data-route="text-convert">
                     <div class="icon teal"><i class="fa-solid fa-file-code"></i></div>
                     <h3>Texto / TXT / MD / PDF</h3>
                     <p>Converta arquivos de texto (.txt, .md, .csv, .json) para PDF ou TXT.</p>
@@ -101,14 +102,14 @@
         <!-- VIEW: WORKSPACE -->
         <section id="view-workspace" class="view hidden">
             <div class="workspace-header">
-                <button class="btn-back" onclick="navigate('home')"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
+                <button type="button" class="btn-back" data-route="home"><i class="fa-solid fa-arrow-left"></i> Voltar</button>
                 <h2 id="tool-title">Título da Ferramenta</h2>
                 <p id="tool-desc">Descrição da ferramenta</p>
             </div>
 
             <div id="drop-zone" class="drop-zone">
                 <input type="file" id="file-input" hidden>
-                <button class="btn-select-files" onclick="document.getElementById('file-input').click()">
+                <button type="button" id="btn-select-files" class="btn-select-files">
                     Selecionar Arquivos
                 </button>
                 <p>ou arraste e solte os arquivos aqui</p>
@@ -119,10 +120,10 @@
                 <div id="tool-options" class="tool-options"></div>
 
                 <div class="stage-actions">
-                    <button class="btn-outline" onclick="document.getElementById('file-input').click()">
+                    <button type="button" id="btn-add-more" class="btn-outline">
                         <i class="fa-solid fa-plus"></i> Adicionar mais
                     </button>
-                    <button id="btn-process" class="btn-primary" onclick="processFiles()">
+                    <button type="button" id="btn-process" class="btn-primary">
                         Processar Arquivo <i class="fa-solid fa-arrow-right"></i>
                     </button>
                 </div>
@@ -131,10 +132,10 @@
             <div id="result-stage" class="result-stage hidden">
                 <div class="success-icon"><i class="fa-solid fa-circle-check"></i></div>
                 <h3>Arquivo processado com sucesso!</h3>
-                <button id="btn-download" class="btn-primary">
+                <button type="button" id="btn-download" class="btn-primary">
                     <i class="fa-solid fa-download"></i> Baixar Arquivo
                 </button>
-                <button class="btn-outline" onclick="resetWorkspace()">Converter outro arquivo</button>
+                <button type="button" id="btn-reset" class="btn-outline">Converter outro arquivo</button>
             </div>
         </section>
 
@@ -146,11 +147,11 @@
                 <strong>Tiny Desk Solutions</strong> — Tecnologia e Soluções Digitais
             </div>
             <div class="footer-links">
-                <a href="#" onclick="navigate('home')">Ferramentas</a>
+                <a href="#" data-route="home">Ferramentas</a>
                 <span>•</span>
-                <a href="#privacidade" onclick="alert('Processamento 100% local no navegador. Nenhum arquivo exige conta ou login.')">Privacidade</a>
+                <a href="#privacidade" id="link-privacy">Privacidade</a>
                 <span>•</span>
-                <a href="#termos" onclick="alert('Ferramenta gratuita disponibilizada por Tiny Desk Solutions.')">Termos de Uso</a>
+                <a href="#termos" id="link-terms">Termos de Uso</a>
             </div>
             <div class="footer-copy">
                 &copy; 2026 <strong>Tiny Desk Solutions</strong>. Todos os direitos reservados.
@@ -163,6 +164,34 @@
         <p id="loader-text">Processando documentos...</p>
     </div>
 
-    <script type="module" src="app.js"></script>
+    <script src="app.js"></script>
 </body>
 </html>
+2. Ligando todos os eventos no app.js
+Use <script src="app.js"></script> (script normal, sem type="module") e adicione estes ouvintes no app.js para que nenhum clique dependa de escopo global via onclick:
+
+JavaScript
+document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("[data-route]").forEach((el) => {
+        el.addEventListener("click", (e) => {
+            if (el.tagName === "A") e.preventDefault();
+            navigate(el.dataset.route);
+        });
+    });
+
+    document.getElementById("theme-toggle")?.addEventListener("click", toggleTheme);
+    document.getElementById("btn-select-files")?.addEventListener("click", () => fileInput.click());
+    document.getElementById("btn-add-more")?.addEventListener("click", () => fileInput.click());
+    document.getElementById("btn-process")?.addEventListener("click", processFiles);
+    document.getElementById("btn-reset")?.addEventListener("click", resetWorkspace);
+
+    document.getElementById("link-privacy")?.addEventListener("click", (e) => {
+        e.preventDefault();
+        alert("Processamento 100% local no navegador. Nenhum arquivo exige conta ou login.");
+    });
+
+    document.getElementById("link-terms")?.addEventListener("click", (e) => {
+        e.preventDefault();
+        alert("Ferramenta gratuita disponibilizada por Tiny Desk Solutions.");
+    });
+});
