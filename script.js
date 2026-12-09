@@ -1,4 +1,3 @@
-// Inicialização segura do Worker do PDF.js
 if (typeof pdfjsLib !== 'undefined') {
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
 }
@@ -16,34 +15,34 @@ const TOOLS_CONFIG = {
     },
     'split-pdf': {
         title: 'Dividir PDF',
-        desc: 'Extrai todas as páginas do PDF em arquivos separados (baixados em ZIP).',
+        desc: 'Separa cada página do PDF em arquivos individuais dentro de um .ZIP.',
         accept: '.pdf',
         multiple: false,
         optionsHTML: ''
     },
     'img-to-pdf': {
         title: 'Imagem para PDF',
-        desc: 'Transforme uma ou várias imagens (JPG, PNG, WEBP) em um único PDF.',
+        desc: 'Converte imagens JPG, PNG ou WEBP em um documento PDF.',
         accept: 'image/png, image/jpeg, image/webp',
         multiple: true,
         optionsHTML: ''
     },
     'pdf-to-img': {
         title: 'PDF para Imagens',
-        desc: 'Converte cada página do seu PDF em imagens PNG de alta qualidade.',
+        desc: 'Extrai cada página do PDF como imagem PNG dentro de um .ZIP.',
         accept: '.pdf',
         multiple: false,
         optionsHTML: ''
     },
     'convert-img': {
-        title: 'Conversor de Imagens',
-        desc: 'Converta suas imagens para outro formato rapidamente.',
+        title: 'Converter Formato de Imagem',
+        desc: 'Altera o formato entre PNG, JPG, WEBP e BMP.',
         accept: 'image/*',
         multiple: true,
         optionsHTML: `
             <div class="flex items-center space-x-4">
-                <label for="target-format" class="text-sm font-semibold text-slate-700">Converter para o formato:</label>
-                <select id="target-format" class="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <label for="target-format" class="text-sm font-semibold text-slate-700">Novo formato:</label>
+                <select id="target-format" class="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium">
                     <option value="image/png">PNG</option>
                     <option value="image/jpeg">JPG</option>
                     <option value="image/webp">WEBP</option>
@@ -52,16 +51,61 @@ const TOOLS_CONFIG = {
             </div>
         `
     },
+    'resize-img': {
+        title: 'Redimensionar / Comprimir Imagem',
+        desc: 'Ajusta a escala percentual e a qualidade de compressão.',
+        accept: 'image/*',
+        multiple: true,
+        optionsHTML: `
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label for="resize-scale" class="block text-xs font-semibold text-slate-700 mb-1">Escala (%)</label>
+                    <input id="resize-scale" type="number" min="10" max="200" value="70" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm">
+                </div>
+                <div>
+                    <label for="resize-quality" class="block text-xs font-semibold text-slate-700 mb-1">Qualidade JPG/WEBP (0.1 a 1.0)</label>
+                    <input id="resize-quality" type="number" step="0.1" min="0.1" max="1" value="0.8" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm">
+                </div>
+            </div>
+        `
+    },
     'excel-to-pdf': {
         title: 'Excel / CSV para PDF',
-        desc: 'Converta planilhas (.xlsx, .xls, .csv) em um arquivo PDF formatado.',
+        desc: 'Converte planilhas (.xlsx, .xls, .csv) em tabela PDF.',
         accept: '.xlsx, .xls, .csv',
+        multiple: false,
+        optionsHTML: ''
+    },
+    'pdf-to-txt': {
+        title: 'PDF para TXT',
+        desc: 'Extrai o texto de cada página de um PDF e gera um arquivo .txt.',
+        accept: '.pdf',
+        multiple: false,
+        optionsHTML: ''
+    },
+    'txt-to-pdf': {
+        title: 'TXT / Markdown para PDF',
+        desc: 'Converte arquivos de texto (.txt, .md) em documento PDF.',
+        accept: '.txt, .md',
+        multiple: false,
+        optionsHTML: ''
+    },
+    'csv-to-json': {
+        title: 'Excel / CSV para JSON',
+        desc: 'Converte a primeira aba da planilha ou CSV em arquivo .json.',
+        accept: '.xlsx, .xls, .csv',
+        multiple: false,
+        optionsHTML: ''
+    },
+    'json-to-csv': {
+        title: 'JSON para CSV',
+        desc: 'Converte um arquivo .json (array de objetos) em planilha .csv.',
+        accept: '.json',
         multiple: false,
         optionsHTML: ''
     }
 };
 
-// Alternar entre a tela inicial e a ferramenta escolhida
 function switchTool(toolId) {
     currentTool = toolId;
     const viewDashboard = document.getElementById('view-dashboard');
@@ -78,7 +122,7 @@ function switchTool(toolId) {
     document.getElementById('tool-title').textContent = config.title;
     document.getElementById('tool-desc').textContent = config.desc;
     document.getElementById('accepted-formats').textContent = `Formatos aceitos: ${config.accept}`;
-    
+
     const input = document.getElementById('file-input');
     input.accept = config.accept;
     input.multiple = config.multiple;
@@ -97,46 +141,30 @@ function switchTool(toolId) {
     resetWorkspace();
 }
 
-// Eventos de Arrastar e Soltar (Drag & Drop)
 document.addEventListener('DOMContentLoaded', () => {
     const dropZone = document.getElementById('drop-zone');
     const fileInput = document.getElementById('file-input');
 
     dropZone.addEventListener('click', () => fileInput.click());
-
     dropZone.addEventListener('dragover', (e) => {
         e.preventDefault();
         dropZone.classList.add('drag-active');
     });
-
-    dropZone.addEventListener('dragleave', () => {
-        dropZone.classList.remove('drag-active');
-    });
-
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-active'));
     dropZone.addEventListener('drop', (e) => {
         e.preventDefault();
         dropZone.classList.remove('drag-active');
-        if (e.dataTransfer.files.length > 0) {
-            handleFiles(e.dataTransfer.files);
-        }
+        if (e.dataTransfer.files.length > 0) handleFiles(e.dataTransfer.files);
     });
-
     fileInput.addEventListener('change', (e) => {
-        if (e.target.files.length > 0) {
-            handleFiles(e.target.files);
-        }
+        if (e.target.files.length > 0) handleFiles(e.target.files);
     });
 });
 
 function handleFiles(files) {
     if (!currentTool) return;
     const config = TOOLS_CONFIG[currentTool];
-    
-    if (!config.multiple) {
-        selectedFiles = [files[0]];
-    } else {
-        selectedFiles = [...selectedFiles, ...Array.from(files)];
-    }
+    selectedFiles = config.multiple ? [...selectedFiles, ...Array.from(files)] : [files[0]];
     updateFileList();
 }
 
@@ -147,7 +175,6 @@ function updateFileList() {
     const clearBtn = document.getElementById('clear-btn');
 
     list.innerHTML = '';
-    
     if (selectedFiles.length === 0) {
         container.classList.add('hidden');
         clearBtn.classList.add('hidden');
@@ -202,223 +229,204 @@ function formatBytes(bytes) {
 
 function updateProgress(percent, text) {
     const progressBox = document.getElementById('progress-container');
-    const progressBar = document.getElementById('progress-bar');
-    const progressPercent = document.getElementById('progress-percent');
-    const progressText = document.getElementById('progress-text');
-
+    document.getElementById('progress-bar').style.width = percent + '%';
+    document.getElementById('progress-percent').textContent = percent + '%';
+    if (text) document.getElementById('progress-text').textContent = text;
     progressBox.classList.remove('hidden');
-    progressBar.style.width = percent + '%';
-    progressPercent.textContent = percent + '%';
-    if (text) progressText.textContent = text;
 }
 
-// Função Central de Processamento
 async function processFiles() {
-    if (selectedFiles.length === 0) return;
-
-    updateProgress(20, 'Iniciando conversão...');
+    if (!selectedFiles.length) return;
+    updateProgress(20, 'Processando...');
 
     try {
         switch (currentTool) {
-            case 'merge-pdf':
-                await processMergePDF();
-                break;
-            case 'split-pdf':
-                await processSplitPDF();
-                break;
-            case 'img-to-pdf':
-                await processImgToPDF();
-                break;
-            case 'pdf-to-img':
-                await processPDFToImg();
-                break;
-            case 'convert-img':
-                await processConvertImg();
-                break;
-            case 'excel-to-pdf':
-                await processExcelToPDF();
-                break;
+            case 'merge-pdf': await processMergePDF(); break;
+            case 'split-pdf': await processSplitPDF(); break;
+            case 'img-to-pdf': await processImgToPDF(); break;
+            case 'pdf-to-img': await processPDFToImg(); break;
+            case 'convert-img': await processConvertImg(); break;
+            case 'resize-img': await processResizeImg(); break;
+            case 'excel-to-pdf': await processExcelToPDF(); break;
+            case 'pdf-to-txt': await processPDFToTXT(); break;
+            case 'txt-to-pdf': await processTXTToPDF(); break;
+            case 'csv-to-json': await processCSVToJSON(); break;
+            case 'json-to-csv': await processJSONToCSV(); break;
         }
-
         updateProgress(100, 'Concluído!');
-        setTimeout(() => {
-            document.getElementById('progress-container').classList.add('hidden');
-        }, 2000);
-
-    } catch (error) {
-        console.error(error);
-        alert('Erro ao processar o arquivo: ' + error.message);
+        setTimeout(() => document.getElementById('progress-container').classList.add('hidden'), 1800);
+    } catch (err) {
+        alert('Erro: ' + err.message);
         document.getElementById('progress-container').classList.add('hidden');
     }
 }
 
-// 1. Juntar PDFs
 async function processMergePDF() {
-    if (selectedFiles.length < 2) {
-        throw new Error('Selecione pelo menos 2 arquivos PDF para juntar.');
-    }
+    if (selectedFiles.length < 2) throw new Error('Selecione pelo menos 2 arquivos PDF.');
     const mergedPdf = await PDFLib.PDFDocument.create();
-    
     for (let i = 0; i < selectedFiles.length; i++) {
-        updateProgress(Math.round(((i + 1) / selectedFiles.length) * 80), `Processando arquivo ${i + 1}...`);
-        const arrayBuffer = await selectedFiles[i].arrayBuffer();
-        const pdf = await PDFLib.PDFDocument.load(arrayBuffer);
-        const copiedPages = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
-        copiedPages.forEach(page => mergedPdf.addPage(page));
+        updateProgress(Math.round(((i + 1) / selectedFiles.length) * 80), `Unindo PDF ${i + 1}...`);
+        const pdf = await PDFLib.PDFDocument.load(await selectedFiles[i].arrayBuffer());
+        const pages = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
+        pages.forEach(p => mergedPdf.addPage(p));
     }
-    
-    const pdfBytes = await mergedPdf.save();
-    saveAs(new Blob([pdfBytes], { type: 'application/pdf' }), 'documento_unido.pdf');
+    saveAs(new Blob([await mergedPdf.save()], { type: 'application/pdf' }), 'documento_unido.pdf');
 }
 
-// 2. Dividir PDF
 async function processSplitPDF() {
     const file = selectedFiles[0];
-    const arrayBuffer = await file.arrayBuffer();
-    const pdfDoc = await PDFLib.PDFDocument.load(arrayBuffer);
-    const totalPages = pdfDoc.getPageCount();
+    const pdfDoc = await PDFLib.PDFDocument.load(await file.arrayBuffer());
     const zip = new JSZip();
-
-    for (let i = 0; i < totalPages; i++) {
-        updateProgress(Math.round(((i + 1) / totalPages) * 80), `Extraindo página ${i + 1}...`);
+    for (let i = 0; i < pdfDoc.getPageCount(); i++) {
+        updateProgress(Math.round(((i + 1) / pdfDoc.getPageCount()) * 80), `Extraindo página ${i + 1}...`);
         const newPdf = await PDFLib.PDFDocument.create();
         const [page] = await newPdf.copyPages(pdfDoc, [i]);
         newPdf.addPage(page);
-        const bytes = await newPdf.save();
-        zip.file(`pagina_${i + 1}.pdf`, bytes);
+        zip.file(`pagina_${i + 1}.pdf`, await newPdf.save());
     }
-
-    const zipContent = await zip.generateAsync({ type: 'blob' });
-    saveAs(zipContent, `${file.name.replace(/\.pdf$/i, '')}_dividido.zip`);
+    saveAs(await zip.generateAsync({ type: 'blob' }), `${file.name.replace(/\.pdf$/i, '')}_paginas.zip`);
 }
 
-// 3. Imagem para PDF
 async function processImgToPDF() {
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF();
-
     for (let i = 0; i < selectedFiles.length; i++) {
         updateProgress(Math.round(((i + 1) / selectedFiles.length) * 80), `Adicionando imagem ${i + 1}...`);
-        const file = selectedFiles[i];
-        const dataUrl = await readFileAsDataURL(file);
-        
+        const dataUrl = await readAsDataURL(selectedFiles[i]);
         if (i > 0) doc.addPage();
-        
-        const imgProps = doc.getImageProperties(dataUrl);
-        const pdfWidth = doc.internal.pageSize.getWidth();
-        const pdfHeight = (imgProps.height * pdfWidth) / imgProps.width;
-
-        doc.addImage(dataUrl, 'JPEG', 0, 0, pdfWidth, pdfHeight);
+        const props = doc.getImageProperties(dataUrl);
+        const w = doc.internal.pageSize.getWidth();
+        const h = (props.height * w) / props.width;
+        doc.addImage(dataUrl, 'JPEG', 0, 0, w, h);
     }
-
     doc.save('imagens_convertidas.pdf');
 }
 
-// 4. PDF para Imagens
 async function processPDFToImg() {
     const file = selectedFiles[0];
-    const arrayBuffer = await file.arrayBuffer();
-    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
     const zip = new JSZip();
-
     for (let i = 1; i <= pdf.numPages; i++) {
         updateProgress(Math.round((i / pdf.numPages) * 80), `Renderizando página ${i}...`);
         const page = await pdf.getPage(i);
         const viewport = page.getViewport({ scale: 2.0 });
         const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
-        canvas.height = viewport.height;
         canvas.width = viewport.width;
-
-        await page.render({ canvasContext: ctx, viewport: viewport }).promise;
-        
-        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        canvas.height = viewport.height;
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+        const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
         zip.file(`pagina_${i}.png`, blob);
     }
-
-    const zipContent = await zip.generateAsync({ type: 'blob' });
-    saveAs(zipContent, `${file.name.replace(/\.pdf$/i, '')}_imagens.zip`);
+    saveAs(await zip.generateAsync({ type: 'blob' }), `${file.name.replace(/\.pdf$/i, '')}_imagens.zip`);
 }
 
-// 5. Converter Imagens
 async function processConvertImg() {
     const format = document.getElementById('target-format').value;
     const ext = format.split('/')[1];
-
     if (selectedFiles.length === 1) {
-        updateProgress(60, 'Convertendo imagem...');
-        const blob = await convertImageFile(selectedFiles[0], format);
-        const baseName = selectedFiles[0].name.replace(/\.[^/.]+$/, "");
-        saveAs(blob, `${baseName}.${ext}`);
+        const blob = await transformImage(selectedFiles[0], format, 1, 0.92);
+        saveAs(blob, `${baseName(selectedFiles[0].name)}.${ext}`);
     } else {
         const zip = new JSZip();
         for (let i = 0; i < selectedFiles.length; i++) {
-            updateProgress(Math.round(((i + 1) / selectedFiles.length) * 80), `Convertendo imagem ${i + 1}...`);
-            const blob = await convertImageFile(selectedFiles[i], format);
-            const baseName = selectedFiles[i].name.replace(/\.[^/.]+$/, "");
-            zip.file(`${baseName}.${ext}`, blob);
+            const blob = await transformImage(selectedFiles[i], format, 1, 0.92);
+            zip.file(`${baseName(selectedFiles[i].name)}.${ext}`, blob);
         }
-        const zipContent = await zip.generateAsync({ type: 'blob' });
-        saveAs(zipContent, 'imagens_convertidas.zip');
+        saveAs(await zip.generateAsync({ type: 'blob' }), 'imagens_convertidas.zip');
     }
 }
 
-function convertImageFile(file, targetFormat) {
+async function processResizeImg() {
+    const scale = Math.max(0.1, Math.min(2, (Number(document.getElementById('resize-scale').value) || 70) / 100));
+    const quality = Math.max(0.1, Math.min(1, Number(document.getElementById('resize-quality').value) || 0.8));
+    if (selectedFiles.length === 1) {
+        const blob = await transformImage(selectedFiles[0], 'image/jpeg', scale, quality);
+        saveAs(blob, `${baseName(selectedFiles[0].name)}_ajustada.jpg`);
+    } else {
+        const zip = new JSZip();
+        for (let i = 0; i < selectedFiles.length; i++) {
+            const blob = await transformImage(selectedFiles[i], 'image/jpeg', scale, quality);
+            zip.file(`${baseName(selectedFiles[i].name)}_ajustada.jpg`, blob);
+        }
+        saveAs(await zip.generateAsync({ type: 'blob' }), 'imagens_ajustadas.zip');
+    }
+}
+
+function transformImage(file, format, scale, quality) {
     return new Promise((resolve, reject) => {
         const img = new Image();
         img.onload = () => {
             const canvas = document.createElement('canvas');
-            canvas.width = img.width;
-            canvas.height = img.height;
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
             const ctx = canvas.getContext('2d');
-            
-            // Fundo branco caso converta PNG transparente para JPG
-            if (targetFormat === 'image/jpeg') {
+            if (format === 'image/jpeg') {
                 ctx.fillStyle = '#FFFFFF';
                 ctx.fillRect(0, 0, canvas.width, canvas.height);
             }
-            
-            ctx.drawImage(img, 0, 0);
-            canvas.toBlob((blob) => {
-                if (blob) resolve(blob);
-                else reject(new Error('Falha ao converter imagem.'));
-            }, targetFormat, 0.92);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            canvas.toBlob(b => b ? resolve(b) : reject(new Error('Falha ao processar imagem.')), format, quality);
         };
-        img.onerror = () => reject(new Error('Arquivo de imagem inválido.'));
+        img.onerror = () => reject(new Error('Imagem inválida.'));
         img.src = URL.createObjectURL(file);
     });
 }
 
-// 6. Excel / CSV para PDF
 async function processExcelToPDF() {
     const file = selectedFiles[0];
-    updateProgress(50, 'Lendo planilha...');
-    const data = await file.arrayBuffer();
-    const workbook = XLSX.read(data, { type: 'array' });
-
-    const firstSheetName = workbook.SheetNames[0];
-    const worksheet = workbook.Sheets[firstSheetName];
-    const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
-
-    if (jsonData.length === 0) {
-        throw new Error('A planilha está vazia.');
-    }
-
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
+    if (!rows.length) throw new Error('Planilha vazia.');
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: 'landscape' });
-
-    doc.autoTable({
-        head: [jsonData[0]],
-        body: jsonData.slice(1),
-        styles: { fontSize: 8 },
-        theme: 'grid'
-    });
-
-    const baseName = file.name.replace(/\.[^/.]+$/, "");
-    doc.save(`${baseName}.pdf`);
+    doc.autoTable({ head: [rows[0]], body: rows.slice(1), styles: { fontSize: 8 }, theme: 'grid' });
+    doc.save(`${baseName(file.name)}.pdf`);
 }
 
-function readFileAsDataURL(file) {
+async function processPDFToTXT() {
+    const file = selectedFiles[0];
+    const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+    let fullText = '';
+    for (let i = 1; i <= pdf.numPages; i++) {
+        updateProgress(Math.round((i / pdf.numPages) * 80), `Extraindo texto da página ${i}...`);
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        fullText += `--- Página ${i} ---\n` + content.items.map(item => item.str).join(' ') + '\n\n';
+    }
+    saveAs(new Blob([fullText], { type: 'text/plain;charset=utf-8' }), `${baseName(file.name)}.txt`);
+}
+
+async function processTXTToPDF() {
+    const file = selectedFiles[0];
+    const text = await file.text();
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    const lines = doc.splitTextToSize(text, 180);
+    doc.text(lines, 15, 20);
+    doc.save(`${baseName(file.name)}.pdf`);
+}
+
+async function processCSVToJSON() {
+    const file = selectedFiles[0];
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const json = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+    saveAs(new Blob([JSON.stringify(json, null, 2)], { type: 'application/json' }), `${baseName(file.name)}.json`);
+}
+
+async function processJSONToCSV() {
+    const file = selectedFiles[0];
+    const parsed = JSON.parse(await file.text());
+    const arrayData = Array.isArray(parsed) ? parsed : [parsed];
+    const ws = XLSX.utils.json_to_sheet(arrayData);
+    const csv = XLSX.utils.sheet_to_csv(ws);
+    saveAs(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `${baseName(file.name)}.csv`);
+}
+
+function baseName(name) {
+    return name.replace(/\.[^/.]+$/, '');
+}
+
+function readAsDataURL(file) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result);
