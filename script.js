@@ -214,6 +214,6 @@
     </footer>
 
     <!-- JS Separado -->
-    <script src="app.js"></script>
+    <script src="script.js"></script>
 </body>
 </html>
