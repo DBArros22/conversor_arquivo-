@@ -1,445 +1,421 @@
-// ==========================================
-// 0. GERENCIADOR DE TEMA (CLARO / ESCURO)
-// ==========================================
-function initTheme() {
-    const savedTheme = localStorage.getItem('tinydesk_theme') || 'light';
-    document.documentElement.setAttribute('data-theme', savedTheme);
-    updateThemeIcon(savedTheme);
+// Inicialização segura do Worker do PDF.js
+if (typeof pdfjsLib !== 'undefined') {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
 }
 
-function toggleTheme() {
-    const current = document.documentElement.getAttribute('data-theme');
-    const next = current === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    localStorage.setItem('tinydesk_theme', next);
-    updateThemeIcon(next);
-}
-
-function updateThemeIcon(theme) {
-    const btn = document.getElementById('theme-toggle');
-    if (!btn) return;
-    btn.innerHTML = theme === 'dark'
-        ? '<i class="fa-solid fa-sun"></i>'
-        : '<i class="fa-solid fa-moon"></i>';
-}
-
-initTheme();
-
-if (window.pdfjsLib) {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-}
-
-// ==========================================
-// 1. ESTADO GLOBAL DA SPA
-// ==========================================
-let currentTool = 'home';
+let currentTool = null;
 let selectedFiles = [];
-let generatedBlob = null;
-let generatedFileName = '';
 
-const toolsConfig = {
-    'merge': {
-        title: 'Juntar arquivos PDF',
-        desc: 'Selecione vários arquivos PDF para unificá-los em um único documento.',
-        accept: '.pdf,application/pdf',
-        multiple: true
+const TOOLS_CONFIG = {
+    'merge-pdf': {
+        title: 'Juntar PDFs',
+        desc: 'Selecione 2 ou mais arquivos PDF para unir em um único documento.',
+        accept: '.pdf',
+        multiple: true,
+        optionsHTML: ''
     },
-    'split': {
-        title: 'Dividir arquivo PDF',
-        desc: 'Extraia páginas específicas do seu documento PDF.',
-        accept: '.pdf,application/pdf',
-        multiple: false
+    'split-pdf': {
+        title: 'Dividir PDF',
+        desc: 'Extrai todas as páginas do PDF em arquivos separados (baixados em ZIP).',
+        accept: '.pdf',
+        multiple: false,
+        optionsHTML: ''
     },
     'img-to-pdf': {
-        title: 'Converter Imagem para PDF',
-        desc: 'Transforme imagens JPG, PNG ou WEBP em um arquivo PDF.',
-        accept: 'image/jpeg,image/png,image/webp',
-        multiple: true
+        title: 'Imagem para PDF',
+        desc: 'Transforme uma ou várias imagens (JPG, PNG, WEBP) em um único PDF.',
+        accept: 'image/png, image/jpeg, image/webp',
+        multiple: true,
+        optionsHTML: ''
     },
     'pdf-to-img': {
-        title: 'Converter PDF para JPG',
-        desc: 'Converta cada página do seu PDF em imagens JPG compactadas em ZIP.',
-        accept: '.pdf,application/pdf',
-        multiple: false
+        title: 'PDF para Imagens',
+        desc: 'Converte cada página do seu PDF em imagens PNG de alta qualidade.',
+        accept: '.pdf',
+        multiple: false,
+        optionsHTML: ''
     },
-    'img-convert': {
-        title: 'Converter Formato de Imagem',
-        desc: 'Converta imagens entre JPG, PNG e WEBP direto no navegador.',
-        accept: 'image/jpeg,image/png,image/webp',
-        multiple: false
+    'convert-img': {
+        title: 'Conversor de Imagens',
+        desc: 'Converta suas imagens para outro formato rapidamente.',
+        accept: 'image/*',
+        multiple: true,
+        optionsHTML: `
+            <div class="flex items-center space-x-4">
+                <label for="target-format" class="text-sm font-semibold text-slate-700">Converter para o formato:</label>
+                <select id="target-format" class="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <option value="image/png">PNG</option>
+                    <option value="image/jpeg">JPG</option>
+                    <option value="image/webp">WEBP</option>
+                    <option value="image/bmp">BMP</option>
+                </select>
+            </div>
+        `
     },
-    'compress': {
-        title: 'Otimizar PDF',
-        desc: 'Reescreva a estrutura interna e limpe metadados básicos do PDF.',
-        accept: '.pdf,application/pdf',
-        multiple: false
-    },
-    'rotate': {
-        title: 'Rodar PDF',
-        desc: 'Gire todas as páginas do documento PDF.',
-        accept: '.pdf,application/pdf',
-        multiple: false
-    },
-    'text-convert': {
-        title: 'Converter Texto / Dados',
-        desc: 'Converta arquivos .txt, .md, .csv ou .json para PDF ou TXT.',
-        accept: '.txt,.md,.csv,.json,text/plain,text/csv,application/json',
-        multiple: false
+    'excel-to-pdf': {
+        title: 'Excel / CSV para PDF',
+        desc: 'Converta planilhas (.xlsx, .xls, .csv) em um arquivo PDF formatado.',
+        accept: '.xlsx, .xls, .csv',
+        multiple: false,
+        optionsHTML: ''
     }
 };
 
-// ==========================================
-// 2. NAVEGAÇÃO SPA
-// ==========================================
-function navigate(route) {
-    currentTool = route;
-    document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
+// Alternar entre a tela inicial e a ferramenta escolhida
+function switchTool(toolId) {
+    currentTool = toolId;
+    const viewDashboard = document.getElementById('view-dashboard');
+    const viewWorkspace = document.getElementById('view-workspace');
 
-    if (route === 'home') {
-        document.getElementById('view-home').classList.remove('hidden');
-    } else if (toolsConfig[route]) {
-        setupWorkspace(route);
-        document.getElementById('view-workspace').classList.remove('hidden');
+    if (!toolId) {
+        viewDashboard.classList.remove('hidden');
+        viewWorkspace.classList.add('hidden');
+        resetWorkspace();
+        return;
     }
-}
 
-function setupWorkspace(toolKey) {
-    const config = toolsConfig[toolKey];
-    document.getElementById('tool-title').innerText = config.title;
-    document.getElementById('tool-desc').innerText = config.desc;
+    const config = TOOLS_CONFIG[toolId];
+    document.getElementById('tool-title').textContent = config.title;
+    document.getElementById('tool-desc').textContent = config.desc;
+    document.getElementById('accepted-formats').textContent = `Formatos aceitos: ${config.accept}`;
+    
+    const input = document.getElementById('file-input');
+    input.accept = config.accept;
+    input.multiple = config.multiple;
 
-    const fileInput = document.getElementById('file-input');
-    fileInput.accept = config.accept;
-    fileInput.multiple = config.multiple;
+    const optionsBox = document.getElementById('tool-options');
+    if (config.optionsHTML) {
+        optionsBox.innerHTML = config.optionsHTML;
+        optionsBox.classList.remove('hidden');
+    } else {
+        optionsBox.innerHTML = '';
+        optionsBox.classList.add('hidden');
+    }
 
+    viewDashboard.classList.add('hidden');
+    viewWorkspace.classList.remove('hidden');
     resetWorkspace();
 }
 
-function resetWorkspace() {
-    selectedFiles = [];
-    generatedBlob = null;
-    document.getElementById('file-input').value = '';
-    document.getElementById('drop-zone').classList.remove('hidden');
-    document.getElementById('file-stage').classList.add('hidden');
-    document.getElementById('result-stage').classList.add('hidden');
-    renderToolOptions();
-}
+// Eventos de Arrastar e Soltar (Drag & Drop)
+document.addEventListener('DOMContentLoaded', () => {
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
 
-// ==========================================
-// 3. UPLOAD E DRAG & DROP
-// ==========================================
-const dropZone = document.getElementById('drop-zone');
-const fileInput = document.getElementById('file-input');
+    dropZone.addEventListener('click', () => fileInput.click());
 
-dropZone.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    dropZone.classList.add('dragover');
+    dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.classList.add('drag-active');
+    });
+
+    dropZone.addEventListener('dragleave', () => {
+        dropZone.classList.remove('drag-active');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('drag-active');
+        if (e.dataTransfer.files.length > 0) {
+            handleFiles(e.dataTransfer.files);
+        }
+    });
+
+    fileInput.addEventListener('change', (e) => {
+        if (e.target.files.length > 0) {
+            handleFiles(e.target.files);
+        }
+    });
 });
-
-dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
-
-dropZone.addEventListener('drop', (e) => {
-    e.preventDefault();
-    dropZone.classList.remove('dragover');
-    handleFiles(e.dataTransfer.files);
-});
-
-fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
 
 function handleFiles(files) {
-    if (!files.length) return;
-    const config = toolsConfig[currentTool];
-
+    if (!currentTool) return;
+    const config = TOOLS_CONFIG[currentTool];
+    
     if (!config.multiple) {
         selectedFiles = [files[0]];
     } else {
         selectedFiles = [...selectedFiles, ...Array.from(files)];
     }
-
-    renderFileList();
-    document.getElementById('drop-zone').classList.add('hidden');
-    document.getElementById('file-stage').classList.remove('hidden');
+    updateFileList();
 }
 
-function renderFileList() {
+function updateFileList() {
+    const container = document.getElementById('file-list-container');
     const list = document.getElementById('file-list');
+    const actionBtn = document.getElementById('action-btn');
+    const clearBtn = document.getElementById('clear-btn');
+
     list.innerHTML = '';
+    
+    if (selectedFiles.length === 0) {
+        container.classList.add('hidden');
+        clearBtn.classList.add('hidden');
+        actionBtn.disabled = true;
+        actionBtn.className = "px-6 py-2.5 rounded-xl font-semibold text-sm bg-slate-200 text-slate-400 cursor-not-allowed transition";
+        return;
+    }
+
+    container.classList.remove('hidden');
+    clearBtn.classList.remove('hidden');
+    actionBtn.disabled = false;
+    actionBtn.className = "px-6 py-2.5 rounded-xl font-semibold text-sm bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-md cursor-pointer";
 
     selectedFiles.forEach((file, index) => {
-        const isImage = file.type.startsWith('image/');
-        const iconClass = isImage ? 'fa-file-image' : 'fa-file-lines';
-
-        const div = document.createElement('div');
-        div.className = 'file-item';
-
-        const removeBtn = document.createElement('button');
-        removeBtn.type = 'button';
-        removeBtn.className = 'remove-file';
-        removeBtn.innerHTML = '&times;';
-        removeBtn.addEventListener('click', () => removeFile(index));
-
-        div.innerHTML = `
-            <i class="fa-solid ${iconClass}"></i>
-            <div class="file-name">${file.name}</div>
+        const item = document.createElement('div');
+        item.className = "flex items-center justify-between p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm";
+        item.innerHTML = `
+            <div class="flex items-center space-x-3 overflow-hidden">
+                <i class="fa-solid fa-file text-indigo-500"></i>
+                <span class="truncate font-medium text-slate-700">${file.name}</span>
+                <span class="text-xs text-slate-400">(${formatBytes(file.size)})</span>
+            </div>
+            <button type="button" onclick="removeFile(${index})" class="text-slate-400 hover:text-red-600 transition px-2">
+                <i class="fa-solid fa-trash"></i>
+            </button>
         `;
-        div.prepend(removeBtn);
-        list.appendChild(div);
+        list.appendChild(item);
     });
 }
 
 function removeFile(index) {
     selectedFiles.splice(index, 1);
-    if (selectedFiles.length === 0) {
-        resetWorkspace();
-    } else {
-        renderFileList();
-    }
+    updateFileList();
 }
 
-function renderToolOptions() {
-    const optionsDiv = document.getElementById('tool-options');
-    optionsDiv.innerHTML = '';
-    optionsDiv.classList.remove('hidden');
-
-    if (currentTool === 'split') {
-        optionsDiv.innerHTML = `
-            <label>Páginas para extrair (ex: 1, 3 ou 1-3):</label>
-            <input type="text" id="split-pages" placeholder="Ex: 1-2" value="1">
-        `;
-    } else if (currentTool === 'rotate') {
-        optionsDiv.innerHTML = `
-            <label>Ângulo de rotação:</label>
-            <select id="rotate-angle">
-                <option value="90">90° Horário</option>
-                <option value="180">180°</option>
-                <option value="270">90° Anti-horário</option>
-            </select>
-        `;
-    } else if (currentTool === 'img-convert') {
-        optionsDiv.innerHTML = `
-            <label>Formato de destino:</label>
-            <select id="img-target-format">
-                <option value="image/jpeg">JPG (.jpg)</option>
-                <option value="image/png">PNG (.png)</option>
-                <option value="image/webp">WEBP (.webp)</option>
-            </select>
-            <label>Qualidade (0.1 a 1.0 - para JPG e WEBP):</label>
-            <input type="number" id="img-quality" min="0.1" max="1.0" step="0.1" value="0.9">
-        `;
-    } else if (currentTool === 'text-convert') {
-        optionsDiv.innerHTML = `
-            <label>Formato de saída:</label>
-            <select id="text-target-format">
-                <option value="pdf">Documento PDF (.pdf)</option>
-                <option value="txt">Texto Puro (.txt)</option>
-            </select>
-        `;
-    } else {
-        optionsDiv.classList.add('hidden');
-    }
+function resetWorkspace() {
+    selectedFiles = [];
+    const input = document.getElementById('file-input');
+    if (input) input.value = '';
+    const progress = document.getElementById('progress-container');
+    if (progress) progress.classList.add('hidden');
+    updateFileList();
 }
 
-// ==========================================
-// 4. MOTOR DE CONVERSÃO (CLIENT-SIDE)
-// ==========================================
+function formatBytes(bytes) {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+}
+
+function updateProgress(percent, text) {
+    const progressBox = document.getElementById('progress-container');
+    const progressBar = document.getElementById('progress-bar');
+    const progressPercent = document.getElementById('progress-percent');
+    const progressText = document.getElementById('progress-text');
+
+    progressBox.classList.remove('hidden');
+    progressBar.style.width = percent + '%';
+    progressPercent.textContent = percent + '%';
+    if (text) progressText.textContent = text;
+}
+
+// Função Central de Processamento
 async function processFiles() {
-    if (!selectedFiles.length) return;
-    showLoader(true, 'Processando seus arquivos...');
+    if (selectedFiles.length === 0) return;
+
+    updateProgress(20, 'Iniciando conversão...');
 
     try {
-        const { PDFDocument, degrees } = PDFLib;
-
-        if (currentTool === 'merge') {
-            const mergedPdf = await PDFDocument.create();
-            for (const file of selectedFiles) {
-                const bytes = await file.arrayBuffer();
-                const pdf = await PDFDocument.load(bytes);
-                const copiedPages = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
-                copiedPages.forEach((page) => mergedPdf.addPage(page));
-            }
-            const pdfBytes = await mergedPdf.save();
-            generatedBlob = new Blob([pdfBytes], { type: 'application/pdf' });
-            generatedFileName = 'tinydesk_unido.pdf';
-
-        } else if (currentTool === 'split') {
-            const bytes = await selectedFiles[0].arrayBuffer();
-            const srcPdf = await PDFDocument.load(bytes);
-            const newPdf = await PDFDocument.create();
-            const totalPages = srcPdf.getPageCount();
-
-            const rangeInput = document.getElementById('split-pages').value;
-            const pageIndices = parsePageRange(rangeInput, totalPages);
-
-            const copiedPages = await newPdf.copyPages(srcPdf, pageIndices);
-            copiedPages.forEach(page => newPdf.addPage(page));
-
-            const pdfBytes = await newPdf.save();
-            generatedBlob = new Blob([pdfBytes], { type: 'application/pdf' });
-            generatedFileName = 'tinydesk_dividido.pdf';
-
-        } else if (currentTool === 'img-to-pdf') {
-            const { jsPDF } = window.jspdf;
-            const doc = new jsPDF();
-
-            for (let i = 0; i < selectedFiles.length; i++) {
-                const imgData = await readFileAsDataURL(selectedFiles[i]);
-                if (i > 0) doc.addPage();
-                const imgProps = doc.getImageProperties(imgData);
-                const pdfWidth = doc.internal.pageSize.getWidth();
-                const pdfHeight = (imgProps.height * pdfWidth) / imgProps.width;
-                const format = selectedFiles[i].type.includes('png') ? 'PNG' : 'JPEG';
-                doc.addImage(imgData, format, 0, 0, pdfWidth, pdfHeight);
-            }
-            generatedBlob = doc.output('blob');
-            generatedFileName = 'tinydesk_imagens.pdf';
-
-        } else if (currentTool === 'pdf-to-img') {
-            const bytes = await selectedFiles[0].arrayBuffer();
-            const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
-            const zip = new JSZip();
-
-            for (let i = 1; i <= pdf.numPages; i++) {
-                const page = await pdf.getPage(i);
-                const viewport = page.getViewport({ scale: 1.5 });
-                const canvas = document.createElement('canvas');
-                const ctx = canvas.getContext('2d');
-                canvas.height = viewport.height;
-                canvas.width = viewport.width;
-
-                await page.render({ canvasContext: ctx, viewport: viewport }).promise;
-                const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
-                const base64Data = dataUrl.split(',')[1];
-                zip.file(`pagina_${i}.jpg`, base64Data, { base64: true });
-            }
-
-            generatedBlob = await zip.generateAsync({ type: 'blob' });
-            generatedFileName = 'tinydesk_paginas.zip';
-
-        } else if (currentTool === 'img-convert') {
-            const mimeType = document.getElementById('img-target-format').value;
-            const quality = Math.min(1, Math.max(0.1, parseFloat(document.getElementById('img-quality').value) || 0.9));
-            const ext = mimeType.split('/')[1].replace('jpeg', 'jpg');
-
-            const dataUrl = await readFileAsDataURL(selectedFiles[0]);
-            const img = await loadImage(dataUrl);
-
-            const canvas = document.createElement('canvas');
-            canvas.width = img.naturalWidth;
-            canvas.height = img.naturalHeight;
-            const ctx = canvas.getContext('2d');
-            if (mimeType === 'image/jpeg') {
-                ctx.fillStyle = '#ffffff';
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-            }
-            ctx.drawImage(img, 0, 0);
-
-            generatedBlob = await new Promise((resolve) => canvas.toBlob(resolve, mimeType, quality));
-            const baseName = selectedFiles[0].name.replace(/\.[^.]+$/, '');
-            generatedFileName = `${baseName}_tinydesk.${ext}`;
-
-        } else if (currentTool === 'compress') {
-            const bytes = await selectedFiles[0].arrayBuffer();
-            const pdfDoc = await PDFDocument.load(bytes);
-            pdfDoc.setTitle('');
-            pdfDoc.setAuthor('Tiny Desk Solutions');
-            const pdfBytes = await pdfDoc.save({ useObjectStreams: true });
-            generatedBlob = new Blob([pdfBytes], { type: 'application/pdf' });
-            generatedFileName = 'tinydesk_otimizado.pdf';
-
-        } else if (currentTool === 'rotate') {
-            const angle = parseInt(document.getElementById('rotate-angle').value);
-            const bytes = await selectedFiles[0].arrayBuffer();
-            const pdfDoc = await PDFDocument.load(bytes);
-            const pages = pdfDoc.getPages();
-            pages.forEach(page => {
-                const currentRotation = page.getRotation().angle;
-                page.setRotation(degrees(currentRotation + angle));
-            });
-            const pdfBytes = await pdfDoc.save();
-            generatedBlob = new Blob([pdfBytes], { type: 'application/pdf' });
-            generatedFileName = 'tinydesk_rotacionado.pdf';
-
-        } else if (currentTool === 'text-convert') {
-            const targetFormat = document.getElementById('text-target-format').value;
-            const textContent = await selectedFiles[0].text();
-            const baseName = selectedFiles[0].name.replace(/\.[^.]+$/, '');
-
-            if (targetFormat === 'txt') {
-                generatedBlob = new Blob([textContent], { type: 'text/plain;charset=utf-8' });
-                generatedFileName = `${baseName}_tinydesk.txt`;
-            } else {
-                const { jsPDF } = window.jspdf;
-                const doc = new jsPDF();
-                const lines = doc.splitTextToSize(textContent, 180);
-                let y = 15;
-                lines.forEach((line) => {
-                    if (y > 280) {
-                        doc.addPage();
-                        y = 15;
-                    }
-                    doc.text(line, 15, y);
-                    y += 7;
-                });
-                generatedBlob = doc.output('blob');
-                generatedFileName = `${baseName}_tinydesk.pdf`;
-            }
+        switch (currentTool) {
+            case 'merge-pdf':
+                await processMergePDF();
+                break;
+            case 'split-pdf':
+                await processSplitPDF();
+                break;
+            case 'img-to-pdf':
+                await processImgToPDF();
+                break;
+            case 'pdf-to-img':
+                await processPDFToImg();
+                break;
+            case 'convert-img':
+                await processConvertImg();
+                break;
+            case 'excel-to-pdf':
+                await processExcelToPDF();
+                break;
         }
 
-        document.getElementById('file-stage').classList.add('hidden');
-        document.getElementById('result-stage').classList.remove('hidden');
+        updateProgress(100, 'Concluído!');
+        setTimeout(() => {
+            document.getElementById('progress-container').classList.add('hidden');
+        }, 2000);
 
     } catch (error) {
-        alert('Erro ao processar arquivo: ' + error.message);
         console.error(error);
-    } finally {
-        showLoader(false);
+        alert('Erro ao processar o arquivo: ' + error.message);
+        document.getElementById('progress-container').classList.add('hidden');
     }
 }
 
-// ==========================================
-// 5. EVENTOS DOS BOTÕES DA INTERFACE
-// ==========================================
-document.querySelectorAll('[data-route]').forEach((el) => {
-    el.addEventListener('click', (e) => {
-        if (el.tagName === 'A') e.preventDefault();
-        navigate(el.dataset.route);
+// 1. Juntar PDFs
+async function processMergePDF() {
+    if (selectedFiles.length < 2) {
+        throw new Error('Selecione pelo menos 2 arquivos PDF para juntar.');
+    }
+    const mergedPdf = await PDFLib.PDFDocument.create();
+    
+    for (let i = 0; i < selectedFiles.length; i++) {
+        updateProgress(Math.round(((i + 1) / selectedFiles.length) * 80), `Processando arquivo ${i + 1}...`);
+        const arrayBuffer = await selectedFiles[i].arrayBuffer();
+        const pdf = await PDFLib.PDFDocument.load(arrayBuffer);
+        const copiedPages = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
+        copiedPages.forEach(page => mergedPdf.addPage(page));
+    }
+    
+    const pdfBytes = await mergedPdf.save();
+    saveAs(new Blob([pdfBytes], { type: 'application/pdf' }), 'documento_unido.pdf');
+}
+
+// 2. Dividir PDF
+async function processSplitPDF() {
+    const file = selectedFiles[0];
+    const arrayBuffer = await file.arrayBuffer();
+    const pdfDoc = await PDFLib.PDFDocument.load(arrayBuffer);
+    const totalPages = pdfDoc.getPageCount();
+    const zip = new JSZip();
+
+    for (let i = 0; i < totalPages; i++) {
+        updateProgress(Math.round(((i + 1) / totalPages) * 80), `Extraindo página ${i + 1}...`);
+        const newPdf = await PDFLib.PDFDocument.create();
+        const [page] = await newPdf.copyPages(pdfDoc, [i]);
+        newPdf.addPage(page);
+        const bytes = await newPdf.save();
+        zip.file(`pagina_${i + 1}.pdf`, bytes);
+    }
+
+    const zipContent = await zip.generateAsync({ type: 'blob' });
+    saveAs(zipContent, `${file.name.replace(/\.pdf$/i, '')}_dividido.zip`);
+}
+
+// 3. Imagem para PDF
+async function processImgToPDF() {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+
+    for (let i = 0; i < selectedFiles.length; i++) {
+        updateProgress(Math.round(((i + 1) / selectedFiles.length) * 80), `Adicionando imagem ${i + 1}...`);
+        const file = selectedFiles[i];
+        const dataUrl = await readFileAsDataURL(file);
+        
+        if (i > 0) doc.addPage();
+        
+        const imgProps = doc.getImageProperties(dataUrl);
+        const pdfWidth = doc.internal.pageSize.getWidth();
+        const pdfHeight = (imgProps.height * pdfWidth) / imgProps.width;
+
+        doc.addImage(dataUrl, 'JPEG', 0, 0, pdfWidth, pdfHeight);
+    }
+
+    doc.save('imagens_convertidas.pdf');
+}
+
+// 4. PDF para Imagens
+async function processPDFToImg() {
+    const file = selectedFiles[0];
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const zip = new JSZip();
+
+    for (let i = 1; i <= pdf.numPages; i++) {
+        updateProgress(Math.round((i / pdf.numPages) * 80), `Renderizando página ${i}...`);
+        const page = await pdf.getPage(i);
+        const viewport = page.getViewport({ scale: 2.0 });
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        canvas.height = viewport.height;
+        canvas.width = viewport.width;
+
+        await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+        
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        zip.file(`pagina_${i}.png`, blob);
+    }
+
+    const zipContent = await zip.generateAsync({ type: 'blob' });
+    saveAs(zipContent, `${file.name.replace(/\.pdf$/i, '')}_imagens.zip`);
+}
+
+// 5. Converter Imagens
+async function processConvertImg() {
+    const format = document.getElementById('target-format').value;
+    const ext = format.split('/')[1];
+
+    if (selectedFiles.length === 1) {
+        updateProgress(60, 'Convertendo imagem...');
+        const blob = await convertImageFile(selectedFiles[0], format);
+        const baseName = selectedFiles[0].name.replace(/\.[^/.]+$/, "");
+        saveAs(blob, `${baseName}.${ext}`);
+    } else {
+        const zip = new JSZip();
+        for (let i = 0; i < selectedFiles.length; i++) {
+            updateProgress(Math.round(((i + 1) / selectedFiles.length) * 80), `Convertendo imagem ${i + 1}...`);
+            const blob = await convertImageFile(selectedFiles[i], format);
+            const baseName = selectedFiles[i].name.replace(/\.[^/.]+$/, "");
+            zip.file(`${baseName}.${ext}`, blob);
+        }
+        const zipContent = await zip.generateAsync({ type: 'blob' });
+        saveAs(zipContent, 'imagens_convertidas.zip');
+    }
+}
+
+function convertImageFile(file, targetFormat) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.width;
+            canvas.height = img.height;
+            const ctx = canvas.getContext('2d');
+            
+            // Fundo branco caso converta PNG transparente para JPG
+            if (targetFormat === 'image/jpeg') {
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+            
+            ctx.drawImage(img, 0, 0);
+            canvas.toBlob((blob) => {
+                if (blob) resolve(blob);
+                else reject(new Error('Falha ao converter imagem.'));
+            }, targetFormat, 0.92);
+        };
+        img.onerror = () => reject(new Error('Arquivo de imagem inválido.'));
+        img.src = URL.createObjectURL(file);
     });
-});
+}
 
-document.getElementById('theme-toggle')?.addEventListener('click', toggleTheme);
-document.getElementById('btn-select-files')?.addEventListener('click', () => fileInput.click());
-document.getElementById('btn-add-more')?.addEventListener('click', () => fileInput.click());
-document.getElementById('btn-process')?.addEventListener('click', processFiles);
-document.getElementById('btn-reset')?.addEventListener('click', resetWorkspace);
+// 6. Excel / CSV para PDF
+async function processExcelToPDF() {
+    const file = selectedFiles[0];
+    updateProgress(50, 'Lendo planilha...');
+    const data = await file.arrayBuffer();
+    const workbook = XLSX.read(data, { type: 'array' });
 
-document.getElementById('btn-download')?.addEventListener('click', () => {
-    if (!generatedBlob) return;
-    const url = URL.createObjectURL(generatedBlob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = generatedFileName;
-    a.click();
-    URL.revokeObjectURL(url);
-});
+    const firstSheetName = workbook.SheetNames[0];
+    const worksheet = workbook.Sheets[firstSheetName];
+    const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
 
-document.getElementById('link-privacy')?.addEventListener('click', (e) => {
-    e.preventDefault();
-    alert('Processamento 100% local no navegador. Nenhum arquivo exige conta ou login.');
-});
+    if (jsonData.length === 0) {
+        throw new Error('A planilha está vazia.');
+    }
 
-document.getElementById('link-terms')?.addEventListener('click', (e) => {
-    e.preventDefault();
-    alert('Ferramenta gratuita disponibilizada por Tiny Desk Solutions.');
-});
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'landscape' });
 
-// ==========================================
-// 6. FUNÇÕES AUXILIARES
-// ==========================================
-function showLoader(show, text = '') {
-    const loader = document.getElementById('loader');
-    document.getElementById('loader-text').innerText = text;
-    if (show) loader.classList.remove('hidden');
-    else loader.classList.add('hidden');
+    doc.autoTable({
+        head: [jsonData[0]],
+        body: jsonData.slice(1),
+        styles: { fontSize: 8 },
+        theme: 'grid'
+    });
+
+    const baseName = file.name.replace(/\.[^/.]+$/, "");
+    doc.save(`${baseName}.pdf`);
 }
 
 function readFileAsDataURL(file) {
@@ -450,29 +426,3 @@ function readFileAsDataURL(file) {
         reader.readAsDataURL(file);
     });
 }
-
-function loadImage(src) {
-    return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = reject;
-        img.src = src;
-    });
-}
-
-function parsePageRange(input, maxPages) {
-    const indices = new Set();
-    const parts = input.split(',');
-    parts.forEach(part => {
-        if (part.includes('-')) {
-            const [start, end] = part.split('-').map(n => parseInt(n.trim()));
-            for (let i = start; i <= end; i++) {
-                if (i >= 1 && i <= maxPages) indices.add(i - 1);
-            }
-        } else {
-            const num = parseInt(part.trim());
-            if (num >= 1 && num <= maxPages) indices.add(num - 1);
-        }
-    });
-    return indices.size > 0 ? Array.from(indices) : [0];
-} 
