@@ -70,11 +70,36 @@ const TOOLS_CONFIG = {
         `
     },
     'excel-to-pdf': {
-        title: 'Excel / CSV para PDF',
-        desc: 'Converte planilhas (.xlsx, .xls, .csv) em tabela PDF.',
-        accept: '.xlsx, .xls, .csv',
+        title: 'Excel / LibreOffice / CSV para PDF',
+        desc: 'Converte planilhas (.xlsx, .ods, .xls, .csv) em tabela PDF.',
+        accept: '.xlsx, .ods, .xls, .csv',
         multiple: false,
         optionsHTML: ''
+    },
+    'pdf-to-excel': {
+        title: 'PDF para Excel / LibreOffice',
+        desc: 'Extrai texto estruturado por linhas e colunas do PDF para planilha.',
+        accept: '.pdf',
+        multiple: false,
+        optionsHTML: `
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label for="spreadsheet-format" class="block text-xs font-semibold text-slate-700 mb-1">Formato da Planilha:</label>
+                    <select id="spreadsheet-format" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium">
+                        <option value="xlsx">Excel (.xlsx) - Compatível com Excel e LibreOffice</option>
+                        <option value="ods">OpenDocument (.ods) - Nativo LibreOffice Calc</option>
+                        <option value="csv">CSV (.csv) - Universal</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="sheet-mode" class="block text-xs font-semibold text-slate-700 mb-1">Organização das Páginas:</label>
+                    <select id="sheet-mode" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium">
+                        <option value="single">Tudo em uma única aba</option>
+                        <option value="per-page">Uma aba por página do PDF</option>
+                    </select>
+                </div>
+            </div>
+        `
     },
     'pdf-to-txt': {
         title: 'PDF para TXT',
@@ -91,9 +116,9 @@ const TOOLS_CONFIG = {
         optionsHTML: ''
     },
     'csv-to-json': {
-        title: 'Excel / CSV para JSON',
+        title: 'Excel / LibreOffice / CSV para JSON',
         desc: 'Converte a primeira aba da planilha ou CSV em arquivo .json.',
-        accept: '.xlsx, .xls, .csv',
+        accept: '.xlsx, .ods, .xls, .csv',
         multiple: false,
         optionsHTML: ''
     },
@@ -248,6 +273,7 @@ async function processFiles() {
             case 'convert-img': await processConvertImg(); break;
             case 'resize-img': await processResizeImg(); break;
             case 'excel-to-pdf': await processExcelToPDF(); break;
+            case 'pdf-to-excel': await processPDFToExcel(); break;
             case 'pdf-to-txt': await processPDFToTXT(); break;
             case 'txt-to-pdf': await processTXTToPDF(); break;
             case 'csv-to-json': await processCSVToJSON(); break;
@@ -284,7 +310,7 @@ async function processSplitPDF() {
         newPdf.addPage(page);
         zip.file(`pagina_${i + 1}.pdf`, await newPdf.save());
     }
-    saveAs(await zip.generateAsync({ type: 'blob' }), `${file.name.replace(/\.pdf$/i, '')}_paginas.zip`);
+    saveAs(await zip.generateAsync({ type: 'blob' }), `${baseName(file.name)}_paginas.zip`);
 }
 
 async function processImgToPDF() {
@@ -317,7 +343,7 @@ async function processPDFToImg() {
         const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
         zip.file(`pagina_${i}.png`, blob);
     }
-    saveAs(await zip.generateAsync({ type: 'blob' }), `${file.name.replace(/\.pdf$/i, '')}_imagens.zip`);
+    saveAs(await zip.generateAsync({ type: 'blob' }), `${baseName(file.name)}_imagens.zip`);
 }
 
 async function processConvertImg() {
@@ -381,6 +407,79 @@ async function processExcelToPDF() {
     const doc = new jsPDF({ orientation: 'landscape' });
     doc.autoTable({ head: [rows[0]], body: rows.slice(1), styles: { fontSize: 8 }, theme: 'grid' });
     doc.save(`${baseName(file.name)}.pdf`);
+}
+
+// NOVO: PDF para Excel (.xlsx), LibreOffice (.ods) e CSV (.csv)
+async function processPDFToExcel() {
+    const file = selectedFiles[0];
+    const format = document.getElementById('spreadsheet-format').value; // 'xlsx', 'ods' ou 'csv'
+    const sheetMode = document.getElementById('sheet-mode').value; // 'single' ou 'per-page'
+
+    const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+    const wb = XLSX.utils.book_new();
+    let allRows = [];
+
+    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        updateProgress(Math.round((pageNum / pdf.numPages) * 85), `Extraindo tabela da página ${pageNum}...`);
+        const page = await pdf.getPage(pageNum);
+        const content = await page.getTextContent();
+
+        // Agrupa blocos de texto pela coordenada Y (tolerância de 4px para mesma linha)
+        const rowsMap = [];
+        const yTolerance = 4;
+
+        content.items.forEach(item => {
+            const text = item.str.trim();
+            if (!text) return;
+            const x = item.transform[4];
+            const y = item.transform[5];
+
+            let row = rowsMap.find(r => Math.abs(r.y - y) <= yTolerance);
+            if (!row) {
+                row = { y, items: [] };
+                rowsMap.push(row);
+            }
+            row.items.push({ x, text });
+        });
+
+        // Ordena de cima para baixo (Y maior vem primeiro no PDF)
+        rowsMap.sort((a, b) => b.y - a.y);
+
+        // Ordena colunas da esquerda para a direita (X menor vem primeiro)
+        const pageRows = rowsMap.map(row => {
+            row.items.sort((a, b) => a.x - b.x);
+            return row.items.map(cell => {
+                // Converte números formatados para número real na planilha quando possível
+                const num = Number(cell.text.replace(/\./g, '').replace(',', '.'));
+                return (!isNaN(num) && cell.text !== '' && /^[\d.,-]+$/.test(cell.text)) ? num : cell.text;
+            });
+        });
+
+        if (sheetMode === 'per-page' && format !== 'csv') {
+            const ws = XLSX.utils.aoa_to_sheet(pageRows.length ? pageRows : [['(Página sem texto selecionável)']]);
+            XLSX.utils.book_append_sheet(wb, ws, `Pagina_${pageNum}`);
+        } else {
+            if (pageNum > 1 && pageRows.length) allRows.push([]);
+            allRows.push(...pageRows);
+        }
+    }
+
+    if (sheetMode === 'single' || format === 'csv') {
+        const ws = XLSX.utils.aoa_to_sheet(allRows.length ? allRows : [['(Nenhum texto selecionável encontrado no PDF)']]);
+        XLSX.utils.book_append_sheet(wb, ws, 'Dados_PDF');
+    }
+
+    const outName = `${baseName(file.name)}.${format}`;
+    if (format === 'csv') {
+        const csvOutput = XLSX.utils.sheet_to_csv(wb.Sheets['Dados_PDF'], { FS: ';' });
+        saveAs(new Blob(['\uFEFF' + csvOutput], { type: 'text/csv;charset=utf-8;' }), outName);
+    } else {
+        const wbOut = XLSX.write(wb, { bookType: format, type: 'array' });
+        const mime = format === 'ods'
+            ? 'application/vnd.oasis.opendocument.spreadsheet'
+            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+        saveAs(new Blob([wbOut], { type: mime }), outName);
+    }
 }
 
 async function processPDFToTXT() {
