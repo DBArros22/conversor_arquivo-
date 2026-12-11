@@ -1,535 +1,471 @@
-if (typeof pdfjsLib !== 'undefined') {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
+// ==========================================
+// 0. GERENCIADOR DE TEMA (CLARO / ESCURO)
+// ==========================================
+function initTheme() {
+    const savedTheme = localStorage.getItem('tinydesk_theme') || 'light';
+    document.documentElement.setAttribute('data-theme', savedTheme);
+    updateThemeIcon(savedTheme);
 }
 
-let currentTool = null;
-let selectedFiles = [];
+function toggleTheme() {
+    const current = document.documentElement.getAttribute('data-theme');
+    const next = current === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('tinydesk_theme', next);
+    updateThemeIcon(next);
+}
 
-const TOOLS_CONFIG = {
-    'merge-pdf': {
-        title: 'Juntar PDFs',
-        desc: 'Selecione 2 ou mais arquivos PDF para unir em um único documento.',
-        accept: '.pdf',
-        multiple: true,
-        optionsHTML: ''
-    },
-    'split-pdf': {
-        title: 'Dividir PDF',
-        desc: 'Separa cada página do PDF em arquivos individuais dentro de um .ZIP.',
-        accept: '.pdf',
-        multiple: false,
-        optionsHTML: ''
-    },
-    'img-to-pdf': {
-        title: 'Imagem para PDF',
-        desc: 'Converte imagens JPG, PNG ou WEBP em um documento PDF.',
-        accept: 'image/png, image/jpeg, image/webp',
-        multiple: true,
-        optionsHTML: ''
-    },
-    'pdf-to-img': {
-        title: 'PDF para Imagens',
-        desc: 'Extrai cada página do PDF como imagem PNG dentro de um .ZIP.',
-        accept: '.pdf',
-        multiple: false,
-        optionsHTML: ''
-    },
-    'convert-img': {
-        title: 'Converter Formato de Imagem',
-        desc: 'Altera o formato entre PNG, JPG, WEBP e BMP.',
-        accept: 'image/*',
-        multiple: true,
-        optionsHTML: `
-            <div class="flex items-center space-x-4">
-                <label for="target-format" class="text-sm font-semibold text-slate-700">Novo formato:</label>
-                <select id="target-format" class="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium">
-                    <option value="image/png">PNG</option>
-                    <option value="image/jpeg">JPG</option>
-                    <option value="image/webp">WEBP</option>
-                    <option value="image/bmp">BMP</option>
-                </select>
-            </div>
-        `
-    },
-    'resize-img': {
-        title: 'Redimensionar / Comprimir Imagem',
-        desc: 'Ajusta a escala percentual e a qualidade de compressão.',
-        accept: 'image/*',
-        multiple: true,
-        optionsHTML: `
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                    <label for="resize-scale" class="block text-xs font-semibold text-slate-700 mb-1">Escala (%)</label>
-                    <input id="resize-scale" type="number" min="10" max="200" value="70" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm">
-                </div>
-                <div>
-                    <label for="resize-quality" class="block text-xs font-semibold text-slate-700 mb-1">Qualidade JPG/WEBP (0.1 a 1.0)</label>
-                    <input id="resize-quality" type="number" step="0.1" min="0.1" max="1" value="0.8" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm">
-                </div>
-            </div>
-        `
-    },
-    'excel-to-pdf': {
-        title: 'Excel / LibreOffice / CSV para PDF',
-        desc: 'Converte planilhas (.xlsx, .ods, .xls, .csv) em tabela PDF.',
-        accept: '.xlsx, .ods, .xls, .csv',
-        multiple: false,
-        optionsHTML: ''
-    },
-    'pdf-to-excel': {
-        title: 'PDF para Excel / LibreOffice',
-        desc: 'Extrai texto estruturado por linhas e colunas do PDF para planilha.',
-        accept: '.pdf',
-        multiple: false,
-        optionsHTML: `
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                    <label for="spreadsheet-format" class="block text-xs font-semibold text-slate-700 mb-1">Formato da Planilha:</label>
-                    <select id="spreadsheet-format" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium">
-                        <option value="xlsx">Excel (.xlsx) - Compatível com Excel e LibreOffice</option>
-                        <option value="ods">OpenDocument (.ods) - Nativo LibreOffice Calc</option>
-                        <option value="csv">CSV (.csv) - Universal</option>
-                    </select>
-                </div>
-                <div>
-                    <label for="sheet-mode" class="block text-xs font-semibold text-slate-700 mb-1">Organização das Páginas:</label>
-                    <select id="sheet-mode" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium">
-                        <option value="single">Tudo em uma única aba</option>
-                        <option value="per-page">Uma aba por página do PDF</option>
-                    </select>
-                </div>
-            </div>
-        `
-    },
-    'pdf-to-txt': {
-        title: 'PDF para TXT',
-        desc: 'Extrai o texto de cada página de um PDF e gera um arquivo .txt.',
-        accept: '.pdf',
-        multiple: false,
-        optionsHTML: ''
-    },
-    'txt-to-pdf': {
-        title: 'TXT / Markdown para PDF',
-        desc: 'Converte arquivos de texto (.txt, .md) em documento PDF.',
-        accept: '.txt, .md',
-        multiple: false,
-        optionsHTML: ''
-    },
-    'csv-to-json': {
-        title: 'Excel / LibreOffice / CSV para JSON',
-        desc: 'Converte a primeira aba da planilha ou CSV em arquivo .json.',
-        accept: '.xlsx, .ods, .xls, .csv',
-        multiple: false,
-        optionsHTML: ''
-    },
-    'json-to-csv': {
-        title: 'JSON para CSV',
-        desc: 'Converte um arquivo .json (array de objetos) em planilha .csv.',
-        accept: '.json',
-        multiple: false,
-        optionsHTML: ''
-    }
+function updateThemeIcon(theme) {
+    const btn = document.getElementById('theme-toggle');
+    if (!btn) return;
+    btn.innerHTML = theme === 'dark'
+        ? '<i class="fa-solid fa-sun"></i>'
+        : '<i class="fa-solid fa-moon"></i>';
+}
+
+initTheme();
+
+if (window.pdfjsLib) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+}
+
+// ==========================================
+// 1. CATÁLOGO DAS 30 FERRAMENTAS
+// ==========================================
+let currentTool = 'home';
+let selectedFiles = [];
+let generatedBlob = null;
+let generatedFileName = '';
+
+const toolsConfig = {
+    'merge': { title: 'Juntar PDF', desc: 'Mescle vários PDFs em um único documento.', accept: '.pdf,application/pdf', multiple: true, clientSupported: true },
+    'split': { title: 'Dividir PDF', desc: 'Extraia páginas específicas do seu PDF.', accept: '.pdf,application/pdf', multiple: false, clientSupported: true },
+    'compress': { title: 'Comprimir PDF', desc: 'Otimize a estrutura interna e metadados do PDF.', accept: '.pdf,application/pdf', multiple: false, clientSupported: true },
+    'pdf-to-word': { title: 'PDF para Word', desc: 'Extrai texto do PDF em formato de documento simples (.txt/.rtf) no navegador.', accept: '.pdf,application/pdf', multiple: false, clientSupported: 'text-extract' },
+    'pdf-to-ppt': { title: 'PDF para PowerPoint', desc: 'Requer motor/serviço de conversão de layout para PPTX editável.', accept: '.pdf,application/pdf', multiple: false, clientSupported: false },
+    'pdf-to-excel': { title: 'PDF para Excel', desc: 'Extrai linhas de texto do PDF em CSV compatível com planilhas.', accept: '.pdf,application/pdf', multiple: false, clientSupported: 'csv-extract' },
+    'word-to-pdf': { title: 'Word para PDF', desc: 'Converte arquivos de texto/HTML simples para PDF no navegador.', accept: '.txt,.html,.htm,.md', multiple: false, clientSupported: 'text-to-pdf' },
+    'ppt-to-pdf': { title: 'PowerPoint para PDF', desc: 'Requer motor de renderização de apresentações para conversão fiel.', accept: '.ppt,.pptx', multiple: false, clientSupported: false },
+    'excel-to-pdf': { title: 'Excel para PDF', desc: 'Converte arquivos CSV para PDF no navegador.', accept: '.csv,.txt', multiple: false, clientSupported: 'text-to-pdf' },
+    'edit-pdf': { title: 'Editar PDF', desc: 'Adicione texto na primeira página do PDF.', accept: '.pdf,application/pdf', multiple: false, clientSupported: 'add-text' },
+    'pdf-to-jpg': { title: 'PDF para JPG', desc: 'Converta páginas do PDF em imagens JPG dentro de um ZIP.', accept: '.pdf,application/pdf', multiple: false, clientSupported: true },
+    'jpg-to-pdf': { title: 'JPG para PDF', desc: 'Converta imagens JPG/PNG/WEBP em PDF.', accept: 'image/jpeg,image/png,image/webp', multiple: true, clientSupported: true },
+    'sign-pdf': { title: 'Assinar PDF', desc: 'Adicione assinatura em texto na última página do PDF.', accept: '.pdf,application/pdf', multiple: false, clientSupported: 'sign-text' },
+    'watermark': { title: 'Marca d\'água', desc: 'Insira texto de marca d\'água nas páginas do PDF.', accept: '.pdf,application/pdf', multiple: false, clientSupported: true },
+    'rotate': { title: 'Rodar PDF', desc: 'Gire todas as páginas do PDF.', accept: '.pdf,application/pdf', multiple: false, clientSupported: true },
+    'html-to-pdf': { title: 'HTML para PDF', desc: 'Cole código HTML/texto ou envie arquivo .html/.txt para gerar PDF.', accept: '.html,.htm,.txt', multiple: false, clientSupported: 'text-to-pdf' },
+    'unlock-pdf': { title: 'Desbloquear PDF', desc: 'PDFs protegidos por senha forte exigem senha ou ferramenta nativa.', accept: '.pdf,application/pdf', multiple: false, clientSupported: false },
+    'protect-pdf': { title: 'Proteger PDF', desc: 'Criptografia PDF padrão requer biblioteca/serviço com suporte a permissões/senha.', accept: '.pdf,application/pdf', multiple: false, clientSupported: false },
+    'organize-pdf': { title: 'Organizar PDF', desc: 'Selecione a ordem das páginas (ex: 2,1,3).', accept: '.pdf,application/pdf', multiple: false, clientSupported: 'reorder' },
+    'pdf-to-pdfa': { title: 'PDF para PDF/A', desc: 'Conformidade ISO PDF/A completa requer motor/validador específico.', accept: '.pdf,application/pdf', multiple: false, clientSupported: false },
+    'repair-pdf': { title: 'Reparar PDF', desc: 'Tenta regravar/recuperar estrutura de um PDF com pdf-lib.', accept: '.pdf,application/pdf', multiple: false, clientSupported: 'compress' },
+    'page-numbers': { title: 'Números de página', desc: 'Adicione numeração de páginas no rodapé do PDF.', accept: '.pdf,application/pdf', multiple: false, clientSupported: true },
+    'scan-to-pdf': { title: 'Digitalize e transforme em PDF', desc: 'Selecione fotos/imagens capturadas para gerar um PDF.', accept: 'image/*', multiple: true, clientSupported: 'jpg-to-pdf' },
+    'ocr-pdf': { title: 'OCR PDF', desc: 'Reconhecimento óptico de caracteres (OCR) requer biblioteca OCR (ex: Tesseract.js) ou serviço.', accept: '.pdf,image/*', multiple: false, clientSupported: false },
+    'compare-pdf': { title: 'Comparar PDF', desc: 'Comparação visual lado a lado requer visualização avançada de documentos.', accept: '.pdf,application/pdf', multiple: true, clientSupported: false },
+    'redact-pdf': { title: 'Ocultar PDF', desc: 'Desenhe um retângulo de ocultação na primeira página do PDF.', accept: '.pdf,application/pdf', multiple: false, clientSupported: 'redact' },
+    'crop-pdf': { title: 'Recortar PDF', desc: 'Ajuste as margens (CropBox) das páginas do PDF.', accept: '.pdf,application/pdf', multiple: false, clientSupported: 'crop' },
+    'pdf-forms': { title: 'Formulários PDF', desc: 'Criação/detecção interativa de campos AcroForm requer suporte específico.', accept: '.pdf,application/pdf', multiple: false, clientSupported: false },
+    'ai-summarize': { title: 'Resumir com IA', desc: 'Requer integração com API de IA para gerar resumos.', accept: '.pdf,.txt,.md', multiple: false, clientSupported: false },
+    'ai-translate': { title: 'Traduzir PDF', desc: 'Requer integração com API de tradução/IA preservando layout.', accept: '.pdf,.txt,.md', multiple: false, clientSupported: false }
 };
 
-function switchTool(toolId) {
-    currentTool = toolId;
-    const viewDashboard = document.getElementById('view-dashboard');
-    const viewWorkspace = document.getElementById('view-workspace');
+// ==========================================
+// 2. NAVEGAÇÃO SPA
+// ==========================================
+function navigate(route) {
+    currentTool = route;
+    document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
 
-    if (!toolId) {
-        viewDashboard.classList.remove('hidden');
-        viewWorkspace.classList.add('hidden');
-        resetWorkspace();
-        return;
+    if (route === 'home') {
+        document.getElementById('view-home')?.classList.remove('hidden');
+    } else if (toolsConfig[route]) {
+        setupWorkspace(route);
+        document.getElementById('view-workspace')?.classList.remove('hidden');
     }
-
-    const config = TOOLS_CONFIG[toolId];
-    document.getElementById('tool-title').textContent = config.title;
-    document.getElementById('tool-desc').textContent = config.desc;
-    document.getElementById('accepted-formats').textContent = `Formatos aceitos: ${config.accept}`;
-
-    const input = document.getElementById('file-input');
-    input.accept = config.accept;
-    input.multiple = config.multiple;
-
-    const optionsBox = document.getElementById('tool-options');
-    if (config.optionsHTML) {
-        optionsBox.innerHTML = config.optionsHTML;
-        optionsBox.classList.remove('hidden');
-    } else {
-        optionsBox.innerHTML = '';
-        optionsBox.classList.add('hidden');
-    }
-
-    viewDashboard.classList.add('hidden');
-    viewWorkspace.classList.remove('hidden');
-    resetWorkspace();
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-    const dropZone = document.getElementById('drop-zone');
+function setupWorkspace(toolKey) {
+    const config = toolsConfig[toolKey];
+    document.getElementById('tool-title').innerText = config.title;
+    document.getElementById('tool-desc').innerText = config.desc;
+
     const fileInput = document.getElementById('file-input');
+    fileInput.accept = config.accept;
+    fileInput.multiple = config.multiple;
 
-    dropZone.addEventListener('click', () => fileInput.click());
-    dropZone.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        dropZone.classList.add('drag-active');
-    });
-    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-active'));
-    dropZone.addEventListener('drop', (e) => {
-        e.preventDefault();
-        dropZone.classList.remove('drag-active');
-        if (e.dataTransfer.files.length > 0) handleFiles(e.dataTransfer.files);
-    });
-    fileInput.addEventListener('change', (e) => {
-        if (e.target.files.length > 0) handleFiles(e.target.files);
-    });
-});
-
-function handleFiles(files) {
-    if (!currentTool) return;
-    const config = TOOLS_CONFIG[currentTool];
-    selectedFiles = config.multiple ? [...selectedFiles, ...Array.from(files)] : [files[0]];
-    updateFileList();
-}
-
-function updateFileList() {
-    const container = document.getElementById('file-list-container');
-    const list = document.getElementById('file-list');
-    const actionBtn = document.getElementById('action-btn');
-    const clearBtn = document.getElementById('clear-btn');
-
-    list.innerHTML = '';
-    if (selectedFiles.length === 0) {
-        container.classList.add('hidden');
-        clearBtn.classList.add('hidden');
-        actionBtn.disabled = true;
-        actionBtn.className = "px-6 py-2.5 rounded-xl font-semibold text-sm bg-slate-200 text-slate-400 cursor-not-allowed transition";
-        return;
-    }
-
-    container.classList.remove('hidden');
-    clearBtn.classList.remove('hidden');
-    actionBtn.disabled = false;
-    actionBtn.className = "px-6 py-2.5 rounded-xl font-semibold text-sm bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-md cursor-pointer";
-
-    selectedFiles.forEach((file, index) => {
-        const item = document.createElement('div');
-        item.className = "flex items-center justify-between p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm";
-        item.innerHTML = `
-            <div class="flex items-center space-x-3 overflow-hidden">
-                <i class="fa-solid fa-file text-indigo-500"></i>
-                <span class="truncate font-medium text-slate-700">${file.name}</span>
-                <span class="text-xs text-slate-400">(${formatBytes(file.size)})</span>
-            </div>
-            <button type="button" onclick="removeFile(${index})" class="text-slate-400 hover:text-red-600 transition px-2">
-                <i class="fa-solid fa-trash"></i>
-            </button>
-        `;
-        list.appendChild(item);
-    });
-}
-
-function removeFile(index) {
-    selectedFiles.splice(index, 1);
-    updateFileList();
+    resetWorkspace();
 }
 
 function resetWorkspace() {
     selectedFiles = [];
-    const input = document.getElementById('file-input');
-    if (input) input.value = '';
-    const progress = document.getElementById('progress-container');
-    if (progress) progress.classList.add('hidden');
-    updateFileList();
+    generatedBlob = null;
+    document.getElementById('file-input').value = '';
+    document.getElementById('drop-zone')?.classList.remove('hidden');
+    document.getElementById('file-stage')?.classList.add('hidden');
+    document.getElementById('result-stage')?.classList.add('hidden');
+    renderToolOptions();
 }
 
-function formatBytes(bytes) {
-    if (bytes === 0) return '0 Bytes';
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-}
-
-function updateProgress(percent, text) {
-    const progressBox = document.getElementById('progress-container');
-    document.getElementById('progress-bar').style.width = percent + '%';
-    document.getElementById('progress-percent').textContent = percent + '%';
-    if (text) document.getElementById('progress-text').textContent = text;
-    progressBox.classList.remove('hidden');
-}
-
-async function processFiles() {
-    if (!selectedFiles.length) return;
-    updateProgress(20, 'Processando...');
-
-    try {
-        switch (currentTool) {
-            case 'merge-pdf': await processMergePDF(); break;
-            case 'split-pdf': await processSplitPDF(); break;
-            case 'img-to-pdf': await processImgToPDF(); break;
-            case 'pdf-to-img': await processPDFToImg(); break;
-            case 'convert-img': await processConvertImg(); break;
-            case 'resize-img': await processResizeImg(); break;
-            case 'excel-to-pdf': await processExcelToPDF(); break;
-            case 'pdf-to-excel': await processPDFToExcel(); break;
-            case 'pdf-to-txt': await processPDFToTXT(); break;
-            case 'txt-to-pdf': await processTXTToPDF(); break;
-            case 'csv-to-json': await processCSVToJSON(); break;
-            case 'json-to-csv': await processJSONToCSV(); break;
-        }
-        updateProgress(100, 'Concluído!');
-        setTimeout(() => document.getElementById('progress-container').classList.add('hidden'), 1800);
-    } catch (err) {
-        alert('Erro: ' + err.message);
-        document.getElementById('progress-container').classList.add('hidden');
+// ==========================================
+// 3. DELEGAÇÃO DE EVENTOS
+// ==========================================
+document.addEventListener('click', (e) => {
+    const routeEl = e.target.closest('[data-route]');
+    if (routeEl) {
+        if (routeEl.tagName === 'A') e.preventDefault();
+        navigate(routeEl.dataset.route);
+        return;
     }
-}
 
-async function processMergePDF() {
-    if (selectedFiles.length < 2) throw new Error('Selecione pelo menos 2 arquivos PDF.');
-    const mergedPdf = await PDFLib.PDFDocument.create();
-    for (let i = 0; i < selectedFiles.length; i++) {
-        updateProgress(Math.round(((i + 1) / selectedFiles.length) * 80), `Unindo PDF ${i + 1}...`);
-        const pdf = await PDFLib.PDFDocument.load(await selectedFiles[i].arrayBuffer());
-        const pages = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
-        pages.forEach(p => mergedPdf.addPage(p));
+    if (e.target.closest('#theme-toggle')) {
+        toggleTheme();
+        return;
     }
-    saveAs(new Blob([await mergedPdf.save()], { type: 'application/pdf' }), 'documento_unido.pdf');
-}
 
-async function processSplitPDF() {
-    const file = selectedFiles[0];
-    const pdfDoc = await PDFLib.PDFDocument.load(await file.arrayBuffer());
-    const zip = new JSZip();
-    for (let i = 0; i < pdfDoc.getPageCount(); i++) {
-        updateProgress(Math.round(((i + 1) / pdfDoc.getPageCount()) * 80), `Extraindo página ${i + 1}...`);
-        const newPdf = await PDFLib.PDFDocument.create();
-        const [page] = await newPdf.copyPages(pdfDoc, [i]);
-        newPdf.addPage(page);
-        zip.file(`pagina_${i + 1}.pdf`, await newPdf.save());
+    if (e.target.closest('#btn-select-files') || e.target.closest('#btn-add-more')) {
+        document.getElementById('file-input')?.click();
+        return;
     }
-    saveAs(await zip.generateAsync({ type: 'blob' }), `${baseName(file.name)}_paginas.zip`);
-}
 
-async function processImgToPDF() {
-    const { jsPDF } = window.jspdf;
-    const doc = new jsPDF();
-    for (let i = 0; i < selectedFiles.length; i++) {
-        updateProgress(Math.round(((i + 1) / selectedFiles.length) * 80), `Adicionando imagem ${i + 1}...`);
-        const dataUrl = await readAsDataURL(selectedFiles[i]);
-        if (i > 0) doc.addPage();
-        const props = doc.getImageProperties(dataUrl);
-        const w = doc.internal.pageSize.getWidth();
-        const h = (props.height * w) / props.width;
-        doc.addImage(dataUrl, 'JPEG', 0, 0, w, h);
+    if (e.target.closest('#btn-process')) {
+        processFiles();
+        return;
     }
-    doc.save('imagens_convertidas.pdf');
-}
 
-async function processPDFToImg() {
-    const file = selectedFiles[0];
-    const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
-    const zip = new JSZip();
-    for (let i = 1; i <= pdf.numPages; i++) {
-        updateProgress(Math.round((i / pdf.numPages) * 80), `Renderizando página ${i}...`);
-        const page = await pdf.getPage(i);
-        const viewport = page.getViewport({ scale: 2.0 });
-        const canvas = document.createElement('canvas');
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
-        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-        const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
-        zip.file(`pagina_${i}.png`, blob);
+    if (e.target.closest('#btn-reset')) {
+        resetWorkspace();
+        return;
     }
-    saveAs(await zip.generateAsync({ type: 'blob' }), `${baseName(file.name)}_imagens.zip`);
-}
 
-async function processConvertImg() {
-    const format = document.getElementById('target-format').value;
-    const ext = format.split('/')[1];
-    if (selectedFiles.length === 1) {
-        const blob = await transformImage(selectedFiles[0], format, 1, 0.92);
-        saveAs(blob, `${baseName(selectedFiles[0].name)}.${ext}`);
-    } else {
-        const zip = new JSZip();
-        for (let i = 0; i < selectedFiles.length; i++) {
-            const blob = await transformImage(selectedFiles[i], format, 1, 0.92);
-            zip.file(`${baseName(selectedFiles[i].name)}.${ext}`, blob);
-        }
-        saveAs(await zip.generateAsync({ type: 'blob' }), 'imagens_convertidas.zip');
+    if (e.target.closest('#btn-download')) {
+        if (!generatedBlob) return;
+        const url = URL.createObjectURL(generatedBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = generatedFileName;
+        a.click();
+        URL.revokeObjectURL(url);
+        return;
     }
-}
 
-async function processResizeImg() {
-    const scale = Math.max(0.1, Math.min(2, (Number(document.getElementById('resize-scale').value) || 70) / 100));
-    const quality = Math.max(0.1, Math.min(1, Number(document.getElementById('resize-quality').value) || 0.8));
-    if (selectedFiles.length === 1) {
-        const blob = await transformImage(selectedFiles[0], 'image/jpeg', scale, quality);
-        saveAs(blob, `${baseName(selectedFiles[0].name)}_ajustada.jpg`);
-    } else {
-        const zip = new JSZip();
-        for (let i = 0; i < selectedFiles.length; i++) {
-            const blob = await transformImage(selectedFiles[i], 'image/jpeg', scale, quality);
-            zip.file(`${baseName(selectedFiles[i].name)}_ajustada.jpg`, blob);
-        }
-        saveAs(await zip.generateAsync({ type: 'blob' }), 'imagens_ajustadas.zip');
+    if (e.target.closest('#link-privacy')) {
+        e.preventDefault();
+        alert('Processamento local no navegador. Nenhum login é exigido.');
+        return;
     }
+
+    if (e.target.closest('#link-terms')) {
+        e.preventDefault();
+        alert('Ferramenta disponibilizada por Tiny Desk Solutions.');
+    }
+});
+
+// ==========================================
+// 4. UPLOAD E DRAG & DROP
+// ==========================================
+document.addEventListener('dragover', (e) => {
+    const dropZone = e.target.closest('#drop-zone');
+    if (dropZone) {
+        e.preventDefault();
+        dropZone.classList.add('dragover');
+    }
+});
+
+document.addEventListener('dragleave', (e) => {
+    const dropZone = e.target.closest('#drop-zone');
+    if (dropZone) dropZone.classList.remove('dragover');
+});
+
+document.addEventListener('drop', (e) => {
+    const dropZone = e.target.closest('#drop-zone');
+    if (dropZone) {
+        e.preventDefault();
+        dropZone.classList.remove('dragover');
+        handleFiles(e.dataTransfer.files);
+    }
+});
+
+document.addEventListener('change', (e) => {
+    if (e.target.id === 'file-input') handleFiles(e.target.files);
+});
+
+function handleFiles(files) {
+    if (!files || !files.length) return;
+    const config = toolsConfig[currentTool];
+    if (!config) return;
+
+    selectedFiles = config.multiple ? [...selectedFiles, ...Array.from(files)] : [files[0]];
+    renderFileList();
+    document.getElementById('drop-zone')?.classList.add('hidden');
+    document.getElementById('file-stage')?.classList.remove('hidden');
 }
 
-function transformImage(file, format, scale, quality) {
-    return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => {
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, Math.round(img.width * scale));
-            canvas.height = Math.max(1, Math.round(img.height * scale));
-            const ctx = canvas.getContext('2d');
-            if (format === 'image/jpeg') {
-                ctx.fillStyle = '#FFFFFF';
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-            }
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            canvas.toBlob(b => b ? resolve(b) : reject(new Error('Falha ao processar imagem.')), format, quality);
-        };
-        img.onerror = () => reject(new Error('Imagem inválida.'));
-        img.src = URL.createObjectURL(file);
+function renderFileList() {
+    const list = document.getElementById('file-list');
+    list.innerHTML = '';
+
+    selectedFiles.forEach((file, index) => {
+        const isImage = file.type.startsWith('image/');
+        const iconClass = isImage ? 'fa-file-image' : 'fa-file-lines';
+
+        const div = document.createElement('div');
+        div.className = 'file-item';
+
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'remove-file';
+        removeBtn.innerHTML = '&times;';
+        removeBtn.addEventListener('click', () => {
+            selectedFiles.splice(index, 1);
+            if (!selectedFiles.length) resetWorkspace();
+            else renderFileList();
+        });
+
+        div.innerHTML = `
+            <i class="fa-solid ${iconClass}"></i>
+            <div class="file-name">${file.name}</div>
+        `;
+        div.prepend(removeBtn);
+        list.appendChild(div);
     });
 }
 
-async function processExcelToPDF() {
-    const file = selectedFiles[0];
-    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
-    if (!rows.length) throw new Error('Planilha vazia.');
-    const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ orientation: 'landscape' });
-    doc.autoTable({ head: [rows[0]], body: rows.slice(1), styles: { fontSize: 8 }, theme: 'grid' });
-    doc.save(`${baseName(file.name)}.pdf`);
-}
+function renderToolOptions() {
+    const optionsDiv = document.getElementById('tool-options');
+    optionsDiv.innerHTML = '';
+    optionsDiv.classList.remove('hidden');
 
-// NOVO: PDF para Excel (.xlsx), LibreOffice (.ods) e CSV (.csv)
-async function processPDFToExcel() {
-    const file = selectedFiles[0];
-    const format = document.getElementById('spreadsheet-format').value; // 'xlsx', 'ods' ou 'csv'
-    const sheetMode = document.getElementById('sheet-mode').value; // 'single' ou 'per-page'
-
-    const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
-    const wb = XLSX.utils.book_new();
-    let allRows = [];
-
-    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-        updateProgress(Math.round((pageNum / pdf.numPages) * 85), `Extraindo tabela da página ${pageNum}...`);
-        const page = await pdf.getPage(pageNum);
-        const content = await page.getTextContent();
-
-        // Agrupa blocos de texto pela coordenada Y (tolerância de 4px para mesma linha)
-        const rowsMap = [];
-        const yTolerance = 4;
-
-        content.items.forEach(item => {
-            const text = item.str.trim();
-            if (!text) return;
-            const x = item.transform[4];
-            const y = item.transform[5];
-
-            let row = rowsMap.find(r => Math.abs(r.y - y) <= yTolerance);
-            if (!row) {
-                row = { y, items: [] };
-                rowsMap.push(row);
-            }
-            row.items.push({ x, text });
-        });
-
-        // Ordena de cima para baixo (Y maior vem primeiro no PDF)
-        rowsMap.sort((a, b) => b.y - a.y);
-
-        // Ordena colunas da esquerda para a direita (X menor vem primeiro)
-        const pageRows = rowsMap.map(row => {
-            row.items.sort((a, b) => a.x - b.x);
-            return row.items.map(cell => {
-                // Converte números formatados para número real na planilha quando possível
-                const num = Number(cell.text.replace(/\./g, '').replace(',', '.'));
-                return (!isNaN(num) && cell.text !== '' && /^[\d.,-]+$/.test(cell.text)) ? num : cell.text;
-            });
-        });
-
-        if (sheetMode === 'per-page' && format !== 'csv') {
-            const ws = XLSX.utils.aoa_to_sheet(pageRows.length ? pageRows : [['(Página sem texto selecionável)']]);
-            XLSX.utils.book_append_sheet(wb, ws, `Pagina_${pageNum}`);
-        } else {
-            if (pageNum > 1 && pageRows.length) allRows.push([]);
-            allRows.push(...pageRows);
-        }
-    }
-
-    if (sheetMode === 'single' || format === 'csv') {
-        const ws = XLSX.utils.aoa_to_sheet(allRows.length ? allRows : [['(Nenhum texto selecionável encontrado no PDF)']]);
-        XLSX.utils.book_append_sheet(wb, ws, 'Dados_PDF');
-    }
-
-    const outName = `${baseName(file.name)}.${format}`;
-    if (format === 'csv') {
-        const csvOutput = XLSX.utils.sheet_to_csv(wb.Sheets['Dados_PDF'], { FS: ';' });
-        saveAs(new Blob(['\uFEFF' + csvOutput], { type: 'text/csv;charset=utf-8;' }), outName);
+    if (currentTool === 'split') {
+        optionsDiv.innerHTML = `<label>Páginas (ex: 1, 3 ou 1-3):</label><input type="text" id="opt-pages" value="1">`;
+    } else if (currentTool === 'rotate') {
+        optionsDiv.innerHTML = `
+            <label>Ângulo de rotação:</label>
+            <select id="opt-angle">
+                <option value="90">90° Horário</option>
+                <option value="180">180°</option>
+                <option value="270">90° Anti-horário</option>
+            </select>
+        `;
+    } else if (currentTool === 'watermark') {
+        optionsDiv.innerHTML = `<label>Texto da marca d'água:</label><input type="text" id="opt-text" value="Tiny Desk Solutions">`;
+    } else if (currentTool === 'edit-pdf' || currentTool === 'sign-pdf') {
+        optionsDiv.innerHTML = `<label>Texto / Assinatura:</label><input type="text" id="opt-text" value="Assinado por Tiny Desk Solutions">`;
+    } else if (currentTool === 'organize-pdf') {
+        optionsDiv.innerHTML = `<label>Ordem das páginas (ex: 2,1,3):</label><input type="text" id="opt-pages" value="1">`;
+    } else if (currentTool === 'crop-pdf') {
+        optionsDiv.innerHTML = `<label>Margem de corte em pontos (ex: 20):</label><input type="number" id="opt-margin" value="20" min="0" max="200">`;
+    } else if (currentTool === 'html-to-pdf' || currentTool === 'word-to-pdf' || currentTool === 'excel-to-pdf') {
+        optionsDiv.innerHTML = `<label>Ou cole o texto/HTML aqui (opcional se já enviou arquivo):</label><textarea id="opt-raw-text" placeholder="Cole seu conteúdo aqui..."></textarea>`;
     } else {
-        const wbOut = XLSX.write(wb, { bookType: format, type: 'array' });
-        const mime = format === 'ods'
-            ? 'application/vnd.oasis.opendocument.spreadsheet'
-            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-        saveAs(new Blob([wbOut], { type: mime }), outName);
+        optionsDiv.classList.add('hidden');
     }
 }
 
-async function processPDFToTXT() {
-    const file = selectedFiles[0];
-    const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
-    let fullText = '';
-    for (let i = 1; i <= pdf.numPages; i++) {
-        updateProgress(Math.round((i / pdf.numPages) * 80), `Extraindo texto da página ${i}...`);
-        const page = await pdf.getPage(i);
-        const content = await page.getTextContent();
-        fullText += `--- Página ${i} ---\n` + content.items.map(item => item.str).join(' ') + '\n\n';
+// ==========================================
+// 5. PROCESSAMENTO
+// ==========================================
+async function processFiles() {
+    const config = toolsConfig[currentTool];
+    if (!config) return;
+
+    if (!config.clientSupported) {
+        alert(`${config.title}: este recurso requer biblioteca específica, API/IA ou processamento no servidor para resultado completo. No navegador puro sem backend, ele não é executado nativamente.`);
+        return;
     }
-    saveAs(new Blob([fullText], { type: 'text/plain;charset=utf-8' }), `${baseName(file.name)}.txt`);
+
+    const rawText = document.getElementById('opt-raw-text')?.value?.trim();
+    if (!selectedFiles.length && !rawText) return;
+
+    showLoader(true, 'Processando...');
+
+    try {
+        const { PDFDocument, degrees, rgb, StandardFonts } = PDFLib;
+        const mode = config.clientSupported === true ? currentTool : config.clientSupported;
+
+        if (mode === 'merge') {
+            const merged = await PDFDocument.create();
+            for (const f of selectedFiles) {
+                const pdf = await PDFDocument.load(await f.arrayBuffer());
+                const pages = await merged.copyPages(pdf, pdf.getPageIndices());
+                pages.forEach(p => merged.addPage(p));
+            }
+            generatedBlob = new Blob([await merged.save()], { type: 'application/pdf' });
+            generatedFileName = 'tinydesk_unido.pdf';
+
+        } else if (mode === 'split') {
+            const src = await PDFDocument.load(await selectedFiles[0].arrayBuffer());
+            const out = await PDFDocument.create();
+            const indices = parsePageRange(document.getElementById('opt-pages')?.value || '1', src.getPageCount());
+            (await out.copyPages(src, indices)).forEach(p => out.addPage(p));
+            generatedBlob = new Blob([await out.save()], { type: 'application/pdf' });
+            generatedFileName = 'tinydesk_dividido.pdf';
+
+        } else if (mode === 'compress') {
+            const pdf = await PDFDocument.load(await selectedFiles[0].arrayBuffer());
+            pdf.setTitle('');
+            pdf.setAuthor('Tiny Desk Solutions');
+            generatedBlob = new Blob([await pdf.save({ useObjectStreams: true })], { type: 'application/pdf' });
+            generatedFileName = 'tinydesk_comprimido.pdf';
+
+        } else if (mode === 'rotate') {
+            const angle = parseInt(document.getElementById('opt-angle')?.value || '90', 10);
+            const pdf = await PDFDocument.load(await selectedFiles[0].arrayBuffer());
+            pdf.getPages().forEach(p => p.setRotation(degrees(p.getRotation().angle + angle)));
+            generatedBlob = new Blob([await pdf.save()], { type: 'application/pdf' });
+            generatedFileName = 'tinydesk_rotacionado.pdf';
+
+        } else if (mode === 'jpg-to-pdf') {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            for (let i = 0; i < selectedFiles.length; i++) {
+                const imgData = await readFileAsDataURL(selectedFiles[i]);
+                if (i > 0) doc.addPage();
+                const props = doc.getImageProperties(imgData);
+                const w = doc.internal.pageSize.getWidth();
+                const h = (props.height * w) / props.width;
+                const fmt = selectedFiles[i].type.includes('png') ? 'PNG' : 'JPEG';
+                doc.addImage(imgData, fmt, 0, 0, w, h);
+            }
+            generatedBlob = doc.output('blob');
+            generatedFileName = 'tinydesk_imagens.pdf';
+
+        } else if (mode === 'pdf-to-jpg') {
+            const pdf = await pdfjsLib.getDocument({ data: await selectedFiles[0].arrayBuffer() }).promise;
+            const zip = new JSZip();
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const vp = page.getViewport({ scale: 1.5 });
+                const canvas = document.createElement('canvas');
+                canvas.width = vp.width;
+                canvas.height = vp.height;
+                await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+                zip.file(`pagina_${i}.jpg`, canvas.toDataURL('image/jpeg', 0.9).split(',')[1], { base64: true });
+            }
+            generatedBlob = await zip.generateAsync({ type: 'blob' });
+            generatedFileName = 'tinydesk_paginas.zip';
+
+        } else if (mode === 'watermark' || mode === 'page-numbers' || mode === 'add-text' || mode === 'sign-text') {
+            const pdf = await PDFDocument.load(await selectedFiles[0].arrayBuffer());
+            const font = await pdf.embedFont(StandardFonts.HelveticaBold);
+            const pages = pdf.getPages();
+            const customText = document.getElementById('opt-text')?.value || 'Tiny Desk Solutions';
+
+            pages.forEach((p, idx) => {
+                const { width, height } = p.getSize();
+                if (mode === 'watermark') {
+                    p.drawText(customText, { x: width / 5, y: height / 2, size: 28, font, color: rgb(0.06, 0.72, 0.5), opacity: 0.25, rotate: degrees(30) });
+                } else if (mode === 'page-numbers') {
+                    p.drawText(`${idx + 1} / ${pages.length}`, { x: width / 2 - 15, y: 20, size: 11, font, color: rgb(0.2, 0.2, 0.2) });
+                } else if (mode === 'add-text' && idx === 0) {
+                    p.drawText(customText, { x: 40, y: height - 50, size: 16, font, color: rgb(0.05, 0.58, 0.41) });
+                } else if (mode === 'sign-text' && idx === pages.length - 1) {
+                    p.drawText(customText, { x: 40, y: 50, size: 14, font, color: rgb(0.05, 0.58, 0.41) });
+                }
+            });
+
+            generatedBlob = new Blob([await pdf.save()], { type: 'application/pdf' });
+            generatedFileName = `tinydesk_${mode}.pdf`;
+
+        } else if (mode === 'redact') {
+            const pdf = await PDFDocument.load(await selectedFiles[0].arrayBuffer());
+            const first = pdf.getPages()[0];
+            const { height } = first.getSize();
+            first.drawRectangle({ x: 30, y: height - 90, width: 220, height: 26, color: rgb(0, 0, 0) });
+            generatedBlob = new Blob([await pdf.save()], { type: 'application/pdf' });
+            generatedFileName = 'tinydesk_ocultado.pdf';
+
+        } else if (mode === 'crop') {
+            const margin = Math.max(0, parseFloat(document.getElementById('opt-margin')?.value || '20'));
+            const pdf = await PDFDocument.load(await selectedFiles[0].arrayBuffer());
+            pdf.getPages().forEach(p => {
+                const { width, height } = p.getSize();
+                p.setCropBox(margin, margin, Math.max(50, width - margin * 2), Math.max(50, height - margin * 2));
+            });
+            generatedBlob = new Blob([await pdf.save()], { type: 'application/pdf' });
+            generatedFileName = 'tinydesk_recortado.pdf';
+
+        } else if (mode === 'reorder') {
+            const src = await PDFDocument.load(await selectedFiles[0].arrayBuffer());
+            const out = await PDFDocument.create();
+            const order = parsePageRange(document.getElementById('opt-pages')?.value || '1', src.getPageCount());
+            (await out.copyPages(src, order)).forEach(p => out.addPage(p));
+            generatedBlob = new Blob([await out.save()], { type: 'application/pdf' });
+            generatedFileName = 'tinydesk_organizado.pdf';
+
+        } else if (mode === 'text-to-pdf') {
+            let content = rawText;
+            if (!content && selectedFiles[0]) {
+                content = (await selectedFiles[0].text()).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+            }
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            const lines = doc.splitTextToSize(content || 'Documento gerado por Tiny Desk Solutions', 180);
+            let y = 15;
+            lines.forEach(line => {
+                if (y > 280) { doc.addPage(); y = 15; }
+                doc.text(line, 15, y);
+                y += 7;
+            });
+            generatedBlob = doc.output('blob');
+            generatedFileName = 'tinydesk_convertido.pdf';
+
+        } else if (mode === 'text-extract' || mode === 'csv-extract') {
+            const pdf = await pdfjsLib.getDocument({ data: await selectedFiles[0].arrayBuffer() }).promise;
+            let fullText = '';
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const tc = await page.getTextContent();
+                const pageText = tc.items.map(item => item.str).join(mode === 'csv-extract' ? ';' : ' ');
+                fullText += `--- Página ${i} ---\n${pageText}\n\n`;
+            }
+            const ext = mode === 'csv-extract' ? 'csv' : 'txt';
+            generatedBlob = new Blob([fullText], { type: 'text/plain;charset=utf-8' });
+            generatedFileName = `tinydesk_extraido.${ext}`;
+        }
+
+        document.getElementById('file-stage').classList.add('hidden');
+        document.getElementById('result-stage').classList.remove('hidden');
+
+    } catch (err) {
+        alert('Erro ao processar: ' + err.message);
+        console.error(err);
+    } finally {
+        showLoader(false);
+    }
 }
 
-async function processTXTToPDF() {
-    const file = selectedFiles[0];
-    const text = await file.text();
-    const { jsPDF } = window.jspdf;
-    const doc = new jsPDF();
-    const lines = doc.splitTextToSize(text, 180);
-    doc.text(lines, 15, 20);
-    doc.save(`${baseName(file.name)}.pdf`);
+// ==========================================
+// 6. AUXILIARES
+// ==========================================
+function showLoader(show, text = '') {
+    const loader = document.getElementById('loader');
+    document.getElementById('loader-text').innerText = text;
+    loader.classList.toggle('hidden', !show);
 }
 
-async function processCSVToJSON() {
-    const file = selectedFiles[0];
-    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-    const json = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
-    saveAs(new Blob([JSON.stringify(json, null, 2)], { type: 'application/json' }), `${baseName(file.name)}.json`);
-}
-
-async function processJSONToCSV() {
-    const file = selectedFiles[0];
-    const parsed = JSON.parse(await file.text());
-    const arrayData = Array.isArray(parsed) ? parsed : [parsed];
-    const ws = XLSX.utils.json_to_sheet(arrayData);
-    const csv = XLSX.utils.sheet_to_csv(ws);
-    saveAs(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `${baseName(file.name)}.csv`);
-}
-
-function baseName(name) {
-    return name.replace(/\.[^/.]+$/, '');
-}
-
-function readAsDataURL(file) {
+function readFileAsDataURL(file) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result);
         reader.onerror = reject;
         reader.readAsDataURL(file);
     });
+}
+
+function parsePageRange(input, maxPages) {
+    const indices = [];
+    input.split(',').forEach(part => {
+        const trimmed = part.trim();
+        if (trimmed.includes('-')) {
+            const [a, b] = trimmed.split('-').map(n => parseInt(n, 10));
+            for (let i = a; i <= b; i++) {
+                if (i >= 1 && i <= maxPages) indices.push(i - 1);
+            }
+        } else {
+            const n = parseInt(trimmed, 10);
+            if (n >= 1 && n <= maxPages) indices.push(n - 1);
+        }
+    });
+    return indices.length ? indices : [0];
 }
