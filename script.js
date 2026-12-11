@@ -188,6 +188,7 @@ document.addEventListener('drop', (e) => {
 
 document.addEventListener('change', (e) => {
     if (e.target.id === 'file-input') handleFiles(e.target.files);
+    if (e.target.id === 'opt-angle') updateRotatePreviewVisual();
 });
 
 function handleFiles(files) {
@@ -199,6 +200,10 @@ function handleFiles(files) {
     renderFileList();
     document.getElementById('drop-zone')?.classList.add('hidden');
     document.getElementById('file-stage')?.classList.remove('hidden');
+
+    if (currentTool === 'rotate' && selectedFiles[0]) {
+        renderPdfRotatePreview(selectedFiles[0]);
+    }
 }
 
 function renderFileList() {
@@ -219,7 +224,12 @@ function renderFileList() {
         removeBtn.addEventListener('click', () => {
             selectedFiles.splice(index, 1);
             if (!selectedFiles.length) resetWorkspace();
-            else renderFileList();
+            else {
+                renderFileList();
+                if (currentTool === 'rotate' && selectedFiles[0]) {
+                    renderPdfRotatePreview(selectedFiles[0]);
+                }
+            }
         });
 
         div.innerHTML = `
@@ -231,6 +241,50 @@ function renderFileList() {
     });
 }
 
+function updateRotatePreviewVisual() {
+    const canvas = document.getElementById('rotate-preview-canvas');
+    const caption = document.getElementById('rotate-preview-caption');
+    const angleSelect = document.getElementById('opt-angle');
+    const angle = angleSelect ? parseInt(angleSelect.value, 10) : 0;
+
+    if (canvas) {
+        canvas.style.transform = `rotate(${angle}deg)`;
+    }
+    if (caption) {
+        caption.innerText = `Prévia em tempo real: ${angle}° de rotação (página 1)`;
+    }
+}
+
+async function renderPdfRotatePreview(file) {
+    const stage = document.getElementById('rotate-preview-stage');
+    const caption = document.getElementById('rotate-preview-caption');
+    if (!stage || !file || !window.pdfjsLib) return;
+
+    try {
+        if (caption) caption.innerText = 'Renderizando prévia da página 1...';
+        const arrayBuffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        const page = await pdf.getPage(1);
+        const viewport = page.getViewport({ scale: 0.55 });
+
+        const canvas = document.createElement('canvas');
+        canvas.id = 'rotate-preview-canvas';
+        canvas.className = 'rotate-preview-canvas';
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+
+        const ctx = canvas.getContext('2d');
+        await page.render({ canvasContext: ctx, viewport }).promise;
+
+        stage.innerHTML = '';
+        stage.appendChild(canvas);
+        updateRotatePreviewVisual();
+    } catch (err) {
+        stage.innerHTML = '<p style="color: var(--text-muted); font-size: 0.85rem;">Não foi possível renderizar a prévia deste PDF.</p>';
+        console.error(err);
+    }
+}
+
 function renderToolOptions() {
     const optionsDiv = document.getElementById('tool-options');
     optionsDiv.innerHTML = '';
@@ -240,13 +294,23 @@ function renderToolOptions() {
         optionsDiv.innerHTML = `<label>Páginas (ex: 1, 3 ou 1-3):</label><input type="text" id="opt-pages" value="1">`;
     } else if (currentTool === 'rotate') {
         optionsDiv.innerHTML = `
-            <label>Ângulo de rotação:</label>
+            <label>Ângulo de rotação (acompanhe na prévia antes de confirmar):</label>
             <select id="opt-angle">
-                <option value="90">90° Horário</option>
+                <option value="0">0° (Sem rotação)</option>
+                <option value="90" selected>90° Horário</option>
                 <option value="180">180°</option>
-                <option value="270">90° Anti-horário</option>
+                <option value="270">270° (90° Anti-horário)</option>
             </select>
+            <div class="rotate-preview-box">
+                <div id="rotate-preview-stage" class="rotate-preview-stage">
+                    <span style="color: var(--text-muted); font-size: 0.85rem;">Selecione um PDF para visualizar</span>
+                </div>
+                <div id="rotate-preview-caption" class="rotate-preview-caption">Prévia em tempo real: 90° de rotação (página 1)</div>
+            </div>
         `;
+        if (selectedFiles[0]) {
+            renderPdfRotatePreview(selectedFiles[0]);
+        }
     } else if (currentTool === 'watermark') {
         optionsDiv.innerHTML = `<label>Texto da marca d'água:</label><input type="text" id="opt-text" value="Tiny Desk Solutions">`;
     } else if (currentTool === 'edit-pdf' || currentTool === 'sign-pdf') {
