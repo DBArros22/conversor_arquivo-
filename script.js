@@ -373,11 +373,11 @@ async function processFiles() {
             generatedFileName = 'tinydesk_comprimido.pdf';
 
         } else if (mode === 'rotate') {
-            const angle = parseInt(document.getElementById('opt-angle')?.value || '90', 10);
-            const pdf = await PDFDocument.load(await selectedFiles[0].arrayBuffer());
-            pdf.getPages().forEach(p => p.setRotation(degrees(p.getRotation().angle + angle)));
-            generatedBlob = new Blob([await pdf.save()], { type: 'application/pdf' });
-            generatedFileName = 'tinydesk_rotacionado.pdf';
+             const angle = parseInt(document.getElementById('opt-angle')?.value || '0', 10);
+               const pdf = await PDFDocument.load(await selectedFiles[0].arrayBuffer());
+             pdf.getPages().forEach(p => p.setRotation(degrees(p.getRotation().angle + angle)));
+              generatedBlob = new Blob([await pdf.save()], { type: 'application/pdf' });
+             generatedFileName = 'tinydesk_rotacionado.pdf';
 
         } else if (mode === 'jpg-to-pdf') {
             const { jsPDF } = window.jspdf;
